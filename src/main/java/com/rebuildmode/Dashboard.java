@@ -75,12 +75,13 @@ final class Dashboard
 	private final JComboBox<String> slot = new JComboBox<>();
 	private final JComboBox<String> owned = new JComboBox<>(new String[]{"Any ownership", "Seen", "Absent", "Unknown"});
 	private final JComboBox<String> moneyFilter = new JComboBox<>(new String[]{"All entries", "Credits", "Debits", "Manual", "Grand Exchange"});
+	private final DropSourcesPanel drops = new DropSourcesPanel();
 	private final GoalsPanel goals = new GoalsPanel(() ->
 	{
 		resetFilters();
 		tabs.setSelectedIndex(0);
 		search.requestFocusInWindow();
-	});
+	}, this::showDrops);
 	private final JTextArea history = area();
 	private final JLabel reserved = new JLabel();
 	private final FinanceReview transactions = new FinanceReview();
@@ -96,10 +97,10 @@ final class Dashboard
 
 	Dashboard(ConfigManager configs)
 	{
-		this(configs, ignored -> {});
+		this(configs, ignored -> {}, ignored -> {});
 	}
 
-	Dashboard(ConfigManager configs, Consumer<View> scan)
+	Dashboard(ConfigManager configs, Consumer<View> scan, Consumer<View> scanDiaries)
 	{
 		this.configs = configs;
 		root.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
@@ -162,7 +163,16 @@ final class Dashboard
 		paging.add(pageLabel);
 		paging.add(nextPage);
 		JPanel footer = new JPanel(new BorderLayout());
-		footer.add(quests, BorderLayout.WEST);
+		JPanel imports = row();
+		imports.add(quests);
+		imports.add(button("Scan diary rewards", () ->
+		{
+			if (view != null && view.run > 0)
+			{
+				scanDiaries.accept(view);
+			}
+		}));
+		footer.add(imports, BorderLayout.WEST);
 		footer.add(paging, BorderLayout.CENTER);
 		equipmentPage.add(footer, BorderLayout.SOUTH);
 		tabs.addTab("Equipment", equipmentPage);
@@ -186,6 +196,7 @@ final class Dashboard
 		audit.add(historyCount);
 		audit.add(older);
 		tabs.addTab("History", page(audit, new JScrollPane(history)));
+		tabs.addTab("Drop sources", drops);
 		root.add(tabs, BorderLayout.CENTER);
 		watch(search, this::resetPage);
 		watch(findHistory, () -> showHistoryPage(0));
@@ -293,12 +304,17 @@ final class Dashboard
 				public void componentHidden(ComponentEvent event)
 				{
 					saveBounds();
+					drops.release();
 				}
 			});
 		}
 		if (deferred != null)
 		{
 			update(deferred, "");
+		}
+		if (tabs.getSelectedComponent() == drops)
+		{
+			drops.load();
 		}
 		frame.setVisible(true);
 		frame.toFront();
@@ -314,6 +330,7 @@ final class Dashboard
 
 	void dispose()
 	{
+		drops.release();
 		closeSetup();
 		if (frame != null)
 		{
@@ -346,6 +363,7 @@ final class Dashboard
 			review.showView(null);
 			transactions.updateView(null);
 			goals.showView(null);
+			drops.release();
 			history.setText("");
 			ledger.setText("");
 			cards.removeAll();
@@ -366,17 +384,17 @@ final class Dashboard
 		clear.setVisible(ready);
 		boolean archived = !ready && view != null && view.runCount > 0;
 		tabs.setVisible(ready || archived);
-		for (int i = 0; i < tabs.getTabCount() - 1; i++)
+		for (int i = 0; i < tabs.getTabCount(); i++)
 		{
-			tabs.setEnabledAt(i, ready);
+			tabs.setEnabledAt(i, ready || i == 4);
 		}
 		if (archived)
 		{
 			tabs.setTitleAt(1, "Review");
-			tabs.setSelectedIndex(tabs.getTabCount() - 1);
+			tabs.setSelectedIndex(4);
 		}
-		stats.setText(ready ? view.progress + " unlocked    •    " + view.gp + " GP available    •    "
-			+ view.loot + " loot est.    •    " + view.current()
+		stats.setText(ready ? view.progress + " unlocked    |    " + view.gp + " GP available    |    "
+			+ view.loot + " loot est.    |    " + view.current()
 			: view == null ? "" : "Choose starting GP and unlocks from your bank, inventory, equipment or Collection Log.");
 		stats.setToolTipText(stats.getText());
 		if (view == null)
@@ -410,6 +428,11 @@ final class Dashboard
 
 	private void renderSelected()
 	{
+		if (tabs.getSelectedComponent() == drops)
+		{
+			drops.load();
+			return;
+		}
 		int selected = tabs.getSelectedIndex();
 		if (view == null || selected < 0 || !stale[selected])
 		{
@@ -506,6 +529,12 @@ final class Dashboard
 		cards.repaint();
 	}
 
+	private void showDrops(int id)
+	{
+		drops.select(id, view.name(id));
+		tabs.setSelectedComponent(drops);
+	}
+
 	private JPanel card(View v, int id)
 	{
 		JPanel card = new JPanel(new BorderLayout(0, 8));
@@ -538,11 +567,12 @@ final class Dashboard
 			{
 				case BANK_IMPORT: status = event.note; break;
 				case COLLECTION_LOG_IMPORT: status = "Collection log"; break;
+				case DIARY_REWARD:
 				case QUEST_REWARD: status = event.note; break;
 				case GE_BUY: status = "Funded purchase"; break;
 				case STARTER: status = "Starter"; break;
 				case PICKUP:
-				case CONFIRM_DROP: status = "Reviewed drop"; break;
+				case CONFIRM_DROP: status = "Confirmed drop"; break;
 				default: status = "Manual";
 			}
 		}
@@ -561,11 +591,12 @@ final class Dashboard
 		{
 			actions.add(button(action.label, () -> itemAction(v, id, v.name(id), action)));
 		}
+		actions.add(button("Drop sources", () -> showDrops(id)));
 		card.add(actions, BorderLayout.SOUTH);
 		return card;
 	}
 
-	void questPreview(View source, List<QuestReward> rewards, Map<Integer, String> labels,
+	void rewardPreview(View source, boolean diaries, List<Reward> rewards, Map<Integer, String> labels,
 		Map<Integer, AsyncBufferedImage> sprites)
 	{
 		if (view == null || view.run != source.run || !source.player.equals(view.player) || frame == null || !frame.isShowing())
@@ -574,13 +605,13 @@ final class Dashboard
 		}
 		if (rewards.isEmpty())
 		{
-			JOptionPane.showMessageDialog(frame, "No new rewards from the " + QuestReward.REWARDS.size()
-				+ " supported quests. Manual re-locks are preserved.");
+			JOptionPane.showMessageDialog(frame, "No new rewards from the " + (diaries ? "achievement diaries" : QuestReward.REWARDS.size() + " supported quests")
+				+ ". Manual re-locks are preserved.");
 			return;
 		}
 		JPanel rows = new JPanel(new GridLayout(0, 1, 0, 4));
 		List<JCheckBox> choices = new ArrayList<>();
-		for (QuestReward reward : rewards)
+		for (Reward reward : rewards)
 		{
 			JPanel row = row();
 			JCheckBox selected = new JCheckBox();
@@ -592,16 +623,17 @@ final class Dashboard
 			sprite.setPreferredSize(new Dimension(36, 32));
 			sprites.get(reward.id).addTo(sprite);
 			row.add(sprite);
-			row.add(new JLabel(labels.get(reward.id) + "   •   " + reward.quest.getName()));
+			row.add(new JLabel(labels.get(reward.id) + "   |   " + reward.label));
 			rows.add(row);
 		}
 		JScrollPane list = new JScrollPane(rows);
 		list.setPreferredSize(new Dimension(505, Math.min(360, rows.getPreferredSize().height + 6)));
-		if (confirm("Unlock quest rewards", new Object[]{
-			"Unlock selected rewards from completed quests in this run?", list,
+		if (confirm(diaries ? "Unlock diary rewards" : "Unlock quest rewards", new Object[]{
+			diaries ? "Highest completed tiers. Keep only rewards you have claimed."
+				: "Unlock selected rewards from completed quests in this run?", list,
 			"Permissions only. This adds no GP or eligible loot."}))
 		{
-			List<QuestReward> selected = new ArrayList<>();
+			List<Reward> selected = new ArrayList<>();
 			for (int i = 0; i < choices.size(); i++)
 			{
 				if (choices.get(i).isSelected())
@@ -686,11 +718,11 @@ final class Dashboard
 				String line = "Run " + run + "    " + date(e) + "    " + e.kind + "    "
 					+ (e.kind == CLEAR ? "" : money ? String.format("%+,d GP", e.kind == GE_BUY ? -e.amount : e.amount)
 						: e.kind == BOSS_KC ? "Observed KC " + e.amount
-						: e.kind == GOAL_SETTINGS ? view.name(e.id) + " • Target " + Math.abs(e.amount)
-							+ (e.amount < 0 ? " GP" : " KC") + " • " + e.reference
-						: e.kind == GE_UPDATE || e.kind == GE_BASELINE ? (e.id == 0 ? "" : view.name(e.id) + " • " + e.amount + " GP reported")
+						: e.kind == GOAL_SETTINGS ? view.name(e.id) + " | Target " + Math.abs(e.amount)
+							+ (e.amount < 0 ? " GP" : " KC") + " | " + e.reference
+						: e.kind == GE_UPDATE || e.kind == GE_BASELINE ? (e.id == 0 ? "" : view.name(e.id) + " | " + e.amount + " GP reported")
 						: e.id == 0 ? e.amount + " GP" : view.name(e.id) + " (#" + e.id + ")" + (e.amount > 0 ? " × " + e.amount : ""))
-					+ "    " + e.note + "\n";
+					+ "    " + e.note.replace('•', '|') + "\n";
 				if (!finance && (term.isEmpty() || line.toLowerCase(Locale.ROOT).contains(term)))
 				{
 					if (++matches > offset + HISTORY_PAGE_SIZE)

@@ -18,7 +18,7 @@ import static com.rebuildmode.StartingItems.Source;
 final class SnapshotReader
 {
 	// No named ScriptID in 1.13.10. Reverify this search callback after game updates.
-	private static final int LOG_SEARCH_ITEM = 4100;
+	static final int LOG_SEARCH_ITEM = 4100;
 	private final Client client;
 	private final ItemManager items;
 	private final Set<Integer> logIds = new HashSet<>();
@@ -28,6 +28,12 @@ final class SnapshotReader
 	{
 		this.client = client;
 		this.items = items;
+	}
+
+	void clear()
+	{
+		draft = null;
+		logIds.clear();
 	}
 
 	private void useDraft(Object token)
@@ -62,22 +68,46 @@ final class SnapshotReader
 		}
 	}
 
-	StartingItems.Result read(Source source, String query, Object token)
+	StartingItems.Result read(Source source, String query, Object token, Set<Integer> catalog)
 	{
 		useDraft(token);
 		Map<Integer, String> result = new LinkedHashMap<>();
 		switch (source)
 		{
 			case STARTER:
+				if (query.isEmpty())
+				{
+					for (int id : catalog)
+					{
+						if (!Gear.STARTING_CATALOG.contains(id))
+						{
+							add(result, id, 1, 0);
+						}
+					}
+					return new StartingItems.Result(result, "");
+				}
 				if (query.matches("[0-9]{1,8}"))
 				{
 					add(result, Integer.parseInt(query), 1, 0);
 				}
 				else if (query.length() >= 2)
 				{
-					items.search(query).stream().limit(100).forEach(p -> add(result, p.getId(), 1, 0));
+					for (var price : items.search(query))
+					{
+						add(result, price.getId(), 1, 0);
+						if (result.size() >= 100)
+						{
+							break;
+						}
+					}
 				}
-				return new StartingItems.Result(result, "Name lookup shows up to 100 priced items. Use an ID for other items.");
+				return new StartingItems.Result(result, "Gear only. Search by name for up to 100 results or enter an item ID.");
+			case DIARY:
+				for (Reward reward : DiaryReward.scan(client::getVarbitValue))
+				{
+					result.put(reward.id, items.getItemComposition(reward.id).getMembersName());
+				}
+				return new StartingItems.Result(result, "Check that you claimed each reward before selecting it.");
 			case LOG:
 				Widget page = client.getWidget(InterfaceID.Collection.ITEMS_CONTENTS);
 				if (page != null && !page.isHidden())
@@ -94,7 +124,7 @@ final class SnapshotReader
 				{
 					add(result, id, 1, 0);
 				}
-				return new StartingItems.Result(result, "Partial coverage. Only observed entries are listed. Check each selection.");
+				return new StartingItems.Result(result, "Partial coverage. Only observed gear is listed. Check each selection.");
 			case BANK:
 				Widget bank = client.getWidget(InterfaceID.Bankmain.ITEMS);
 				if (bank == null || bank.isHidden())
@@ -115,7 +145,7 @@ final class SnapshotReader
 		{
 			add(result, item.getId(), item.getQuantity(), 0);
 		}
-		return new StartingItems.Result(result, "Snapshot only. Selecting an item grants permission, never GP.");
+		return new StartingItems.Result(result, "Gear only. Supplies and ammunition are excluded.");
 	}
 
 	private void add(Map<Integer, String> result, int raw, int quantity, int opacity)
@@ -126,6 +156,10 @@ final class SnapshotReader
 			return;
 		}
 		int id = items.canonicalize(raw);
+		if (id <= 0 || result.containsKey(id) || !Gear.matches(items, id))
+		{
+			return;
+		}
 		String name = items.getItemComposition(id).getMembersName();
 		if (name != null && !name.equalsIgnoreCase("null"))
 		{

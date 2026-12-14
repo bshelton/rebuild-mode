@@ -16,7 +16,7 @@ final class Rebuild
 	{
 		START, CLEAR, TRACK, STARTER, BANK_IMPORT, COLLECTION_LOG_IMPORT, MANUAL_UNLOCK, REVOKE, PENDING, CONFIRM_DROP, DISMISS,
 		GOAL, GRIND, PAUSE, REMOVE_GOAL, ADJUST_GP, LOOT, PICKUP, REMOVE_LOOT,
-		GE_RESERVE, GE_BASELINE, GE_UPDATE, GE_IGNORE, GE_SELL, GE_BUY, CREDIT_COINS, QUEST_REWARD,
+		GE_RESERVE, GE_BASELINE, GE_UPDATE, GE_IGNORE, GE_SELL, GE_BUY, CREDIT_COINS, QUEST_REWARD, DIARY_REWARD,
 		GOAL_SETTINGS, COMPLETE_GOAL, PRIORITIZE, GRIND_LOOT, ACTIVE_TICKS, BOSS_KC, RESET_GRIND_SESSION
 	}
 
@@ -47,7 +47,7 @@ final class Rebuild
 		}
 	}
 
-	final List<Event> history = new ArrayList<>();
+	final EventJournal history = new EventJournal();
 	final Set<Integer> catalog = new LinkedHashSet<>();
 	final Set<Integer> goals = new LinkedHashSet<>();
 	final Map<Integer, Event> permissions = new HashMap<>();
@@ -56,7 +56,6 @@ final class Rebuild
 	final Map<String, LootLot> lots = new LinkedHashMap<>();
 	// The client thread publishes immutable collections to Swing and the save queue.
 	// Timer, sprite and inventory changes can reuse the last loot snapshots.
-	private List<Event> savedHistory = List.of();
 	private List<Event> savedPending;
 	private Map<String, LootLot> savedLots;
 	private final Set<String> observations = new LinkedHashSet<>();
@@ -81,11 +80,7 @@ final class Rebuild
 
 	List<Event> historySnapshot()
 	{
-		if (savedHistory.size() != history.size())
-		{
-			savedHistory = List.copyOf(history);
-		}
-		return savedHistory;
+		return history.snapshot();
 	}
 
 	List<Event> pendingSnapshot()
@@ -149,6 +144,7 @@ final class Rebuild
 			}
 			StartingItems.Source source = choice.getSource();
 			Kind kind = source == StartingItems.Source.LOG ? Kind.COLLECTION_LOG_IMPORT
+				: source == StartingItems.Source.DIARY ? Kind.DIARY_REWARD
 				: source == StartingItems.Source.STARTER ? Kind.STARTER : Kind.BANK_IMPORT;
 			apply(Event.action(kind, id, 0, source.name(), source.label));
 		}
@@ -200,34 +196,34 @@ final class Rebuild
 		if (e.kind == Kind.BOSS_KC)
 		{
 			grinds.apply(this, e);
-			history.add(e);
+			history.append(e);
 			return;
 		}
 		if (e.kind == Kind.GE_RESERVE)
 		{
 			exchange.hold(this, e);
-			history.add(e);
+			history.append(e);
 			return;
 		}
 		if (e.kind == Kind.GE_BASELINE || e.kind == Kind.GE_UPDATE)
 		{
 			exchange.record(e, history.size(), balance);
-			history.add(e);
+			history.append(e);
 			return;
 		}
 		if (e.kind == Kind.GE_BUY || e.kind == Kind.GE_SELL || e.kind == Kind.GE_IGNORE)
 		{
 			exchange.review(this, e);
-			history.add(e);
+			history.append(e);
 			return;
 		}
-		if (e.kind == Kind.QUEST_REWARD)
+		if (e.kind == Kind.QUEST_REWARD || e.kind == Kind.DIARY_REWARD)
 		{
 			require(e.id > 0 && e.amount == 0 && !e.note.isBlank() && !e.reference.isBlank()
 				&& !permissions.containsKey(e.id));
 			catalog.add(e.id);
 			permissions.put(e.id, e);
-			history.add(e);
+			history.append(e);
 			return;
 		}
 		if (e.kind == Kind.CREDIT_COINS)
@@ -237,7 +233,7 @@ final class Rebuild
 			long credited = Math.addExact(balance, e.amount);
 			lots.put(e.reference, coins.remove(e.amount));
 			balance = credited;
-			history.add(e);
+			history.append(e);
 			return;
 		}
 		if (e.kind != Kind.START && e.kind != Kind.CLEAR && e.kind != Kind.ADJUST_GP && e.kind != Kind.TRACK
@@ -355,7 +351,7 @@ final class Rebuild
 				balance = next;
 				break;
 		}
-		history.add(e);
+		history.append(e);
 	}
 
 	void confirmPickup(String reference, long quantity)

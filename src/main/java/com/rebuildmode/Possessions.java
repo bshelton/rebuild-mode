@@ -2,11 +2,14 @@ package com.rebuildmode;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import lombok.Value;
+import net.runelite.api.gameval.ItemID;
 
-// Session evidence only. Container updates cannot grant permissions or create loot lots.
+// Session-only evidence. Inventory changes alone never establish a pickup.
 final class Possessions
 {
 	enum Location { INVENTORY, EQUIPMENT, BANK }
@@ -33,12 +36,14 @@ final class Possessions
 	private Map<Integer, Long> equipment;
 	private Map<Integer, Long> bank;
 	private Map<Integer, Long> rawInventory;
-	private final Map<String, Integer> observed = new HashMap<>();
+	private static final int MAX_AGE = 200;
+	private final Map<String, Integer> observed = new LinkedHashMap<>();
 	private final Map<String, Long> suggestions = new HashMap<>();
 	private final Map<Integer, Integer> lastWarning = new HashMap<>();
 	private Set<Integer> wornLocked = Set.of();
 	private int takeId = -1;
 	private int takeTick;
+	private boolean autoConfirm;
 
 	Snapshot snapshot()
 	{
@@ -47,18 +52,24 @@ final class Possessions
 
 	void candidate(Rebuild.Event event, int tick)
 	{
+		// Arrival order lets us retire old matching evidence without scanning the review queue.
+		Iterator<Integer> times = observed.values().iterator();
+		while (times.hasNext() && tick - times.next() > MAX_AGE)
+		{
+			times.remove();
+		}
 		observed.put(event.reference, tick);
 	}
 
 	Map<String, Long> suggestions(Rebuild state)
 	{
-		observed.keySet().retainAll(state.pending.keySet());
 		suggestions.keySet().retainAll(state.pending.keySet());
 		return Map.copyOf(suggestions);
 	}
 
-	void take(int raw, int tick)
+	void take(int raw, int tick, boolean autoConfirm)
 	{
+		this.autoConfirm = autoConfirm;
 		takeId = raw;
 		takeTick = tick;
 	}
@@ -85,7 +96,7 @@ final class Possessions
 					long delta = raw.getOrDefault(takeId, 0L) - rawInventory.getOrDefault(takeId, 0L);
 					if (delta > 0)
 					{
-						suggest(state, tick, delta);
+						matchPickup(state, tick, delta);
 						takeId = -1;
 						changed = true;
 					}
@@ -103,13 +114,13 @@ final class Possessions
 	}
 
 	// Match only one recent, exact raw variant. A click and net gain are clues, never proof.
-	private void suggest(Rebuild state, int tick, long delta)
+	private void matchPickup(Rebuild state, int tick, long delta)
 	{
 		String match = null;
 		for (Map.Entry<String, Integer> entry : observed.entrySet())
 		{
 			Rebuild.Event drop = state.pending.get(entry.getKey());
-			if (drop == null || drop.raw != takeId || entry.getValue() > takeTick || tick - entry.getValue() > 200)
+			if (drop == null || drop.raw != takeId || entry.getValue() > takeTick || tick - entry.getValue() > MAX_AGE)
 			{
 				continue;
 			}
@@ -121,7 +132,21 @@ final class Possessions
 		}
 		if (match != null)
 		{
-			suggestions.putIfAbsent(match, delta);
+			Rebuild.Event drop = state.pending.get(match);
+			boolean coins = drop.raw == ItemID.COINS && drop.id == ItemID.COINS;
+			if (!autoConfirm || delta != drop.amount || suggestions.containsKey(match)
+				|| (coins && state.balance > Long.MAX_VALUE - delta))
+			{
+				suggestions.putIfAbsent(match, delta);
+				return;
+			}
+			observed.remove(match);
+			state.confirmPickup(match, delta);
+			if (coins)
+			{
+				state.apply(Rebuild.Event.action(Rebuild.Kind.CREDIT_COINS, drop.id, delta, match,
+					"Auto pickup | " + drop.note));
+			}
 		}
 	}
 

@@ -126,11 +126,16 @@ public class RebuildModePlugin extends Plugin
 	public void onGameTick(GameTick event)
 	{
 		Session session = active;
-		if (session != null && (session.overlay.view == null || !session.ready()))
+		if (session == null)
+		{
+			return;
+		}
+		if (session.overlay.view == null || !session.ready())
 		{
 			session.load();
+			return;
 		}
-		if (session != null && session.ready() && session.state.run > 0 && session.baselineTicks > 0
+		if (session.state.run > 0 && session.baselineTicks > 0
 			&& --session.baselineTicks == 0)
 		{
 			GrandExchangeOffer[] offers = client.getGrandExchangeOffers();
@@ -144,16 +149,16 @@ public class RebuildModePlugin extends Plugin
 				session.publish(true);
 			}
 		}
-		if (session != null && session.ready() && !session.confirmations.isEmpty())
+		if (!session.confirmations.isEmpty())
 		{
 			session.checkConfirmations();
 		}
-		if (session != null && session.ready() && session.state.grind != 0 && ++session.activeTicks >= 50)
+		if (session.state.grind != 0 && ++session.activeTicks >= 50)
 		{
 			session.flushTicks();
 			session.publish(true);
 		}
-		if (session != null && session.dirty && session.ready())
+		if (session.dirty)
 		{
 			session.publish(false);
 		}
@@ -180,8 +185,13 @@ public class RebuildModePlugin extends Plugin
 		Session session = active;
 		if (session != null && session.ready() && session.state.run > 0)
 		{
+			int before = session.state.history.size();
 			session.dirty |= session.containers.update(event.getContainerId(), event.getItemContainer(),
 				session.loot.possessions, session.state);
+			if (session.state.history.size() != before)
+			{
+				session.publish(true);
+			}
 		}
 	}
 
@@ -207,7 +217,8 @@ public class RebuildModePlugin extends Plugin
 	public void onScriptPreFired(ScriptPreFired event)
 	{
 		Session session = active;
-		if (session != null && session.dashboard.draft != null && session.ready())
+		if (session != null && event.getScriptId() == SnapshotReader.LOG_SEARCH_ITEM
+			&& session.dashboard.draft != null && session.ready())
 		{
 			session.snapshots.observe(event, session.dashboard.draft);
 		}
@@ -283,7 +294,7 @@ public class RebuildModePlugin extends Plugin
 		{
 			if (session.ready() && session.state.run > 0)
 			{
-				session.loot.possessions.take(event.getId(), client.getTickCount());
+				session.loot.possessions.take(event.getId(), client.getTickCount(), config.autoPickups());
 			}
 			return;
 		}
@@ -383,7 +394,7 @@ public class RebuildModePlugin extends Plugin
 		boolean dirty;
 		final ProgressOverlay overlay = new ProgressOverlay(RebuildModePlugin.this, config);
 		final SnapshotReader snapshots = new SnapshotReader(client, items);
-		final Dashboard dashboard = new Dashboard(configs, this::scanQuests);
+		final Dashboard dashboard = new Dashboard(configs, v -> scanRewards(v, false), v -> scanRewards(v, true));
 		final RebuildPanel panel = new RebuildPanel(dashboard::open,
 			() -> configs.setConfiguration(RebuildModeConfig.GROUP, "overlay", !config.overlay()));
 		final Map<Integer, AsyncBufferedImage> images = new HashMap<>();
@@ -445,7 +456,7 @@ public class RebuildModePlugin extends Plugin
 					}
 					generation++;
 					profile = null;
-					state = null;
+					releaseProfile();
 					display(null, check == LoginCheck.WAITING ? "Waiting for player profile…" : "Log in to start");
 				}
 				lastStatus = check;
@@ -467,9 +478,7 @@ public class RebuildModePlugin extends Plugin
 			int token = ++generation;
 			profile = key;
 			pendingSave = new ProfileStore.PendingSave();
-			state = null;
-			names.clear();
-			images.clear();
+			releaseProfile();
 			display(null, "Loading profile…");
 			io = io.handleAsync((unused, error) ->
 			{
@@ -503,7 +512,7 @@ public class RebuildModePlugin extends Plugin
 			{
 				if (active == this && generation == token)
 				{
-					state = null;
+					releaseProfile();
 					display(null, message);
 				}
 			});
@@ -532,7 +541,7 @@ public class RebuildModePlugin extends Plugin
 			}, executor);
 		}
 
-		void scanQuests(View source)
+		void scanRewards(View source, boolean diaries)
 		{
 			int token = generation;
 			clientThread.invokeLater(() ->
@@ -541,10 +550,12 @@ public class RebuildModePlugin extends Plugin
 				{
 					return;
 				}
-				List<QuestReward> rewards = QuestReward.scan(state, quest -> quest.getState(client));
+				List<Reward> rewards = diaries ? DiaryReward.scan(client::getVarbitValue)
+					: QuestReward.scan(state, quest -> quest.getState(client));
+				rewards.removeIf(reward -> state.permissions.containsKey(reward.id));
 				Map<Integer, String> labels = new HashMap<>();
 				Map<Integer, AsyncBufferedImage> sprites = new HashMap<>();
-				for (QuestReward reward : rewards)
+				for (Reward reward : rewards)
 				{
 					labels.put(reward.id, items.getItemComposition(reward.id).getMembersName());
 					sprites.put(reward.id, images.computeIfAbsent(reward.id, i -> items.getImage(i)));
@@ -553,7 +564,7 @@ public class RebuildModePlugin extends Plugin
 				{
 					if (active == this && generation == token)
 					{
-						dashboard.questPreview(source, rewards, labels, sprites);
+						dashboard.rewardPreview(source, diaries, rewards, labels, sprites);
 					}
 				});
 			});
@@ -619,9 +630,23 @@ public class RebuildModePlugin extends Plugin
 			activeTicks = 0;
 		}
 
+		void releaseProfile()
+		{
+			state = null;
+			loot = null;
+			containers = null;
+			snapshots.clear();
+			gearOverlay.setGear(Map.of());
+			confirmations.clear();
+			names.clear();
+			images.clear();
+		}
+
 		void resetSession()
 		{
 			activeTicks = 0;
+			images.clear();
+			snapshots.clear();
 			confirmations.clear();
 			state.grinds.newSession();
 			baselineTicks = 3;
@@ -671,9 +696,9 @@ public class RebuildModePlugin extends Plugin
 					images.computeIfAbsent(id, i -> items.getImage(i));
 				}
 			}
-			for (Grinds.Goal goal : state.grinds.snapshot(state))
+			if (state.grind != 0)
 			{
-				images.computeIfAbsent(goal.getId(), i -> items.getImage(i));
+				images.computeIfAbsent(state.grind, items::getImage);
 			}
 			View previous = overlay.view;
 			if (previous == null || previous.pending != state.pendingSnapshot() || previous.lots != state.lotSnapshot())
@@ -725,7 +750,12 @@ public class RebuildModePlugin extends Plugin
 					}
 				}
 			});
-			View view = new View(client.getLocalPlayer().getName(), state, loot, names, images, edit,
+			// These caches only gain entries during a run. Reuse their immutable snapshots
+			// when inventory, GP or timers changed without discovering new items.
+			boolean sameRun = previous != null && previous.run == state.run;
+			View view = new View(client.getLocalPlayer().getName(), state, loot,
+				sameRun && previous.names.size() == names.size() ? previous.names : names,
+				sameRun && previous.images.size() == images.size() ? previous.images : images, edit,
 				query -> clientThread.invokeLater(() ->
 				{
 					if (ready() && generation == token && state.run == run)
@@ -739,7 +769,7 @@ public class RebuildModePlugin extends Plugin
 					{
 						if (ready() && generation == token && state.run == run && draft != null && draft == dashboard.draft)
 						{
-							StartingItems.Result result = snapshots.read(source, query, draft);
+							StartingItems.Result result = snapshots.read(source, query, draft, state.catalog);
 							SwingUtilities.invokeLater(() ->
 							{
 								if (active == this && generation == token && draft == dashboard.draft)

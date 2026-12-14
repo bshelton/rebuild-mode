@@ -47,7 +47,7 @@ final class FinanceReview extends JPanel
 		for (int i = 0; i < count; i++)
 		{
 			Exchange.Fill fill = next.fills.get(i);
-			labels[i] = String.format("Slot %d   •   %s   %,d × %s   •   %,d GP   •   %s",
+			labels[i] = String.format("Slot %d  |  %s   %,d × %s  |  %,d GP  |  %s",
 				fill.getSlot() + 1, fill.isBuy() ? "Buy" : "Sale", fill.getQuantity(),
 				next.name(fill.getId()), fill.getAmount(), fill.getReference());
 			if (selected != null && fill.getReference().equals(selected.getReference()))
@@ -112,8 +112,8 @@ final class FinanceReview extends JPanel
 		Exchange.Fill fill = selected();
 		if (fill != null)
 		{
-			String note = fill.getReference() + " • " + (fill.isBuy() ? "Buy" : "Sale") + " × " + fill.getQuantity()
-				+ " • " + fill.getAmount() + " GP • " + detail.getText();
+			String note = fill.getReference() + " | " + (fill.isBuy() ? "Buy" : "Sale") + " × " + fill.getQuantity()
+				+ " | " + fill.getAmount() + " GP | " + detail.getText();
 			if (JOptionPane.showConfirmDialog(this, "Dismiss this fill without changing GP or permissions?",
 				"Dismiss " + view.name(fill.getId()), JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION)
 			{
@@ -132,7 +132,7 @@ final class FinanceReview extends JPanel
 			return;
 		}
 		String item = fill.getQuantity() + " × " + snapshot.name(fill.getId());
-		String audit = "Slot " + (fill.getSlot() + 1) + " • " + fill.getAmount() + " GP reported • " + item;
+		String audit = "Slot " + (fill.getSlot() + 1) + " | " + fill.getAmount() + " GP reported | " + item;
 		JTextField net = new JTextField();
 		Object[] message = fill.isBuy()
 			? new Object[]{item, String.format("Confirm you collected this purchase for %,d GP.", fill.getAmount()),
@@ -152,7 +152,7 @@ final class FinanceReview extends JPanel
 				throw new NumberFormatException();
 			}
 			snapshot.edit.accept(s -> s.apply(Rebuild.Event.action(fill.isBuy() ? GE_BUY : GE_SELL,
-				fill.getId(), gp, fill.getReference(), fill.getReference() + " • " + audit)));
+				fill.getId(), gp, fill.getReference(), fill.getReference() + " | " + audit)));
 		}
 		catch (NumberFormatException ex)
 		{

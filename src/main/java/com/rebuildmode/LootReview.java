@@ -39,6 +39,8 @@ final class LootReview extends JPanel
 	private final JButton previous = Dashboard.button("Previous", () -> change(-1));
 	private final JButton next = Dashboard.button("Next", () -> change(1));
 	private final JScrollPane scroll;
+	private final JButton dismiss = Dashboard.button("Dismiss all matching", this::dismissMatching);
+	private List<Rebuild.Event> matches = List.of();
 	private int page;
 	private View view;
 
@@ -59,7 +61,10 @@ final class LootReview extends JPanel
 		scroll = Dashboard.gridScroll(rows);
 		scroll.getVerticalScrollBar().setUnitIncrement(32);
 		add(scroll, BorderLayout.CENTER);
-		add(hint, BorderLayout.SOUTH);
+		JPanel footer = new JPanel(new BorderLayout());
+		footer.add(hint, BorderLayout.CENTER);
+		footer.add(dismiss, BorderLayout.EAST);
+		add(footer, BorderLayout.SOUTH);
 		mode.addActionListener(e -> reset());
 		Dashboard.watch(filter, this::reset);
 	}
@@ -90,9 +95,33 @@ final class LootReview extends JPanel
 		scroll.getVerticalScrollBar().setValue(0);
 	}
 
+	private void dismissMatching()
+	{
+		View snapshot = view;
+		List<Rebuild.Event> targets = matches;
+		if (targets.isEmpty() || JOptionPane.showConfirmDialog(this,
+			"Dismiss " + targets.size() + " pending drops across all matching pages? This cannot be undone.",
+			"Dismiss uncollected drops", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION)
+		{
+			return;
+		}
+		snapshot.edit.accept(state ->
+		{
+			for (Rebuild.Event drop : targets)
+			{
+				if (state.pending.get(drop.reference) == drop)
+				{
+					state.apply(Rebuild.Event.action(Rebuild.Kind.DISMISS, drop.id, 0, drop.reference, drop.note));
+				}
+			}
+		});
+	}
+
 	private void refresh()
 	{
 		rows.removeAll();
+		matches = List.of();
+		dismiss.setVisible(false);
 		if (view == null || view.run == 0)
 		{
 			rows.revalidate();
@@ -100,7 +129,7 @@ final class LootReview extends JPanel
 			return;
 		}
 		boolean pending = mode.getSelectedIndex() == 0;
-		hint.setText(pending ? "Confirm only what you picked up. Inventory matches are suggestions."
+		hint.setText(pending ? "Review unmatched pickups or dismiss drops you left behind."
 			: "Credit coins once. Remove quantities you used or lost.");
 		List<Rebuild.Event> drops = new ArrayList<>();
 		if (pending)
@@ -116,6 +145,12 @@ final class LootReview extends JPanel
 		if (!term.isEmpty())
 		{
 			drops.removeIf(drop -> !(view.name(drop.id) + " " + drop.note + " " + drop.id).toLowerCase(Locale.ROOT).contains(term));
+		}
+		if (pending && !drops.isEmpty())
+		{
+			matches = drops;
+			dismiss.setText("Dismiss all matching (" + matches.size() + ")");
+			dismiss.setVisible(true);
 		}
 		int pages = Math.max(1, (drops.size() + PAGE_SIZE - 1) / PAGE_SIZE);
 		page = Math.max(0, Math.min(page, pages - 1));

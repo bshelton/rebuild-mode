@@ -52,13 +52,21 @@ final class GearOverlay extends WidgetItemOverlay
 	public void renderItemOverlay(Graphics2D graphics, int raw, WidgetItem item)
 	{
 		View snapshot = view;
-		Integer id = gear.get(raw);
-		if (snapshot == null || snapshot.run == 0 || id == null || item.getQuantity() <= 0
-			|| !enabled(WidgetUtil.componentToInterface(item.getWidget().getId())))
+		if (snapshot == null || snapshot.run == 0)
 		{
 			return;
 		}
-		draw(graphics, item.getCanvasBounds(), snapshot.unlocked(id), snapshot.goals.contains(id));
+		Integer id = gear.get(raw);
+		if (id == null || item.getQuantity() <= 0)
+		{
+			return;
+		}
+		boolean unlocked = snapshot.unlocked(id);
+		boolean goal = snapshot.goals.contains(id);
+		if ((!unlocked || goal) && enabled(WidgetUtil.componentToInterface(item.getWidget().getId())))
+		{
+			draw(graphics, item.getCanvasBounds(), unlocked, goal);
+		}
 	}
 
 	static void draw(Graphics2D g, Rectangle bounds, boolean unlocked, boolean goal)

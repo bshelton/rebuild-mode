@@ -218,7 +218,7 @@ public class GrindsTest
 	{
 		SwingUtilities.invokeAndWait(() ->
 		{
-			GoalsPanel panel = new GoalsPanel(() -> {});
+			GoalsPanel panel = new GoalsPanel(() -> {}, id -> {});
 			panel.showView(view());
 			DashboardTest.find(panel, JButton.class).stream().filter(b -> "Start grind".equals(b.getText())).findFirst().get().doClick(0);
 			assertEquals(HELM, state.grind);
@@ -249,7 +249,7 @@ public class GrindsTest
 			100, 100000, false));
 		SwingUtilities.invokeAndWait(() ->
 		{
-			GoalsPanel panel = new GoalsPanel(() -> {});
+			GoalsPanel panel = new GoalsPanel(() -> {}, id -> {});
 			panel.showView(view());
 			panel.setSize(690, 320);
 			layout(panel);

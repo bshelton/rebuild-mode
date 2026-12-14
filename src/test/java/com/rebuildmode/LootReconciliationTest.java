@@ -42,12 +42,77 @@ public class LootReconciliationTest
 	}
 
 	@Test
+	public void exactGearPickupUnlocksAndSurvivesReload() throws Exception
+	{
+		int helm = ItemID.RUNE_FULL_HELM;
+		inventory(1, 0, false);
+		session.receive(state, 2, 1002, "Slayer", List.of(new LootSession.Stack(helm, helm, 1, 20000, true)));
+		held.take(helm, 3, true);
+		held.update(INVENTORY, Map.of(helm, 1L), Map.of(helm, 1L), 4, false, state);
+		assertTrue(state.pending.isEmpty());
+		assertTrue(replay().unlocked(helm));
+		assertEquals(1, replay().lots.values().iterator().next().getRemaining());
+		assertEquals(0, state.balance);
+	}
+
+	@Test
+	public void coinsCreditOnlyOnceAndOnlyForTheGain() throws Exception
+	{
+		int coins = ItemID.COINS;
+		held.update(INVENTORY, Map.of(coins, 20L), Map.of(coins, 20L), 1, false, state);
+		session.receive(state, 2, 1002, "Slayer", List.of(new LootSession.Stack(coins, coins, 125, 1, false)));
+		held.take(coins, 3, true);
+		for (int i = 0; i < 2; i++)
+		{
+			held.update(INVENTORY, Map.of(coins, 145L), Map.of(coins, 145L), 4, false, state);
+		}
+		assertEquals(125, replay().balance);
+		assertEquals(0, replay().lots.values().iterator().next().getRemaining());
+		assertTrue(state.pending.isEmpty());
+	}
+
+	@Test
+	public void manualModeKeepsExactPickupPending()
+	{
+		inventory(1, 0, false);
+		String ref = drop(2);
+		held.take(id, 3, false);
+		inventory(4, 10, false);
+		assertEquals(Map.of(ref, 10L), held.suggestions(state));
+		assertTrue(state.lots.isEmpty());
+	}
+
+	@Test
+	public void expiredEvidenceDoesNotBlockANewMatchOrDeleteTheReview()
+	{
+		inventory(1, 0, false);
+		String old = drop(2);
+		String recent = drop(205);
+		held.take(id, 206, true);
+		inventory(207, 10, false);
+		assertTrue(state.pending.containsKey(old));
+		assertTrue(state.lots.containsKey(recent));
+	}
+
+	@Test
+	public void sameSizeRepeatedDropsRemainAmbiguous()
+	{
+		inventory(1, 0, false);
+		drop(2);
+		drop(3);
+		held.take(id, 4, true);
+		inventory(5, 10, false);
+		assertEquals(2, state.pending.size());
+		assertTrue(state.lots.isEmpty());
+	}
+
+	@Test
 	public void existingWealthAndLaterWithdrawalsNeverGrantAnything()
 	{
 		String ref = drop(1);
 		held.update(BANK, Map.of(id, 15L), Map.of(), 2, true, state);
 		inventory(3, 5, true);
-		held.take(id, 4);
+		held.take(id, 4, true);
 		inventory(5, 15, true);
 		assertTrue(held.suggestions(state).isEmpty());
 		assertTrue(state.pending.containsKey(ref));
@@ -61,7 +126,7 @@ public class LootReconciliationTest
 	{
 		inventory(1, 15, false);
 		String ref = drop(2);
-		held.take(id, 3);
+		held.take(id, 3, true);
 		inventory(4, 19, false);
 		inventory(4, 19, false);
 		assertEquals(Map.of(ref, 4L), held.suggestions(state));
@@ -96,12 +161,12 @@ public class LootReconciliationTest
 	{
 		inventory(1, 0, false);
 		drop(2);
-		held.take(ItemID.COINS, 3);
+		held.take(ItemID.COINS, 3, true);
 		inventory(4, 2, false);
-		held.take(id, 5);
+		held.take(id, 5, true);
 		inventory(18, 3, false);
 		drop(19);
-		held.take(id, 20);
+		held.take(id, 20, true);
 		inventory(21, 4, false);
 		assertTrue(held.suggestions(state).isEmpty());
 		assertEquals(2, state.pending.size());

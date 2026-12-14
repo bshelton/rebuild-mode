@@ -21,6 +21,9 @@ final class View
 	final int grind;
 	final List<Grinds.Goal> queue;
 	final Grinds.Goal active;
+	final String grindProgress;
+	final String sessionLoot;
+	final String sessionKc;
 	final Map<Integer, GearFilter> equipment;
 	final List<Integer> catalog;
 	final Set<Integer> goals;
@@ -61,6 +64,13 @@ final class View
 		grind = state.grind;
 		queue = state.grinds.snapshot(state);
 		active = queue.stream().filter(g -> g.getId() == grind).findFirst().orElse(null);
+		// Format once per snapshot, outside the overlay render loop.
+		grindProgress = active == null ? "" : active.getTarget() != 0
+			? String.format("%,d / %s", active.progress(balance), active.targetText())
+			: active.getTotal().getKills() > 0 ? active.getTotal().kc() + " KC"
+			: String.format("%,d loot events", active.getTotal().getDrops());
+		sessionLoot = active == null ? "" : active.getSession().estimate();
+		sessionKc = active == null || active.getSession().getKills() == 0 ? "" : active.getSession().kc();
 		equipment = Map.copyOf(session.equipment);
 		goals = Set.copyOf(state.goals);
 		permissions = Map.copyOf(state.permissions);

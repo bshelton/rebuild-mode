@@ -38,10 +38,18 @@ public class LootReviewTest
 			panel.showView(before);
 			assertTrue(shows(panel, "Rune full helm × 4"));
 			assertTrue(shows(panel, "Awaiting confirmation"));
+			javax.swing.JButton dismiss = DashboardTest.find(panel, javax.swing.JButton.class).stream()
+				.filter(b -> b.getText().equals("Dismiss all matching (1)")).findFirst().get();
+			assertTrue(dismiss.isVisible());
+			javax.swing.JTextField filter = DashboardTest.find(panel, javax.swing.JTextField.class).get(0);
+			filter.setText("bones");
+			assertFalse(dismiss.isVisible());
+			filter.setText("");
 			state.confirmPickup(ref, 2);
 			assertTrue(before.lots.isEmpty());
 			panel.showView(view());
 			assertTrue(shows(panel, "No drops awaiting review"));
+			assertFalse(dismiss.isVisible());
 			DashboardTest.find(panel, JComboBox.class).get(0).setSelectedIndex(1);
 			assertTrue(shows(panel, "2 of 2 eligible"));
 			state.apply(Rebuild.Event.action(Rebuild.Kind.REMOVE_LOOT, id, 1, ref, "lost"));

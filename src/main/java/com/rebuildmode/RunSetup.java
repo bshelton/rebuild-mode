@@ -73,7 +73,7 @@ final class RunSetup extends JPanel
 			sources.addItem(source.label);
 		}
 		sources.addItem("Selected items");
-		for (int id : view.catalog)
+		for (int id : Gear.STARTING_CATALOG)
 		{
 			previews.get(Source.STARTER).put(id, view.name(id));
 		}
@@ -94,7 +94,7 @@ final class RunSetup extends JPanel
 		JPanel gear = section();
 		JPanel top = panel(new BorderLayout(0, 9));
 		JPanel heading = panel(new BorderLayout());
-		heading.add(label("Starting items", 18, Color.WHITE), BorderLayout.WEST);
+		heading.add(label("Starting gear", 18, Color.WHITE), BorderLayout.WEST);
 		heading.add(total, BorderLayout.EAST);
 		total.setForeground(MUTED);
 		top.add(heading, BorderLayout.NORTH);
@@ -122,7 +122,7 @@ final class RunSetup extends JPanel
 		add(body, BorderLayout.CENTER);
 
 		JPanel footer = panel(new BorderLayout());
-		footer.add(label("Both modes allow starter items, confirmed drops and manual overrides.", 12, MUTED), BorderLayout.WEST);
+		footer.add(label("Both modes allow starting gear, confirmed drops and manual overrides.", 12, MUTED), BorderLayout.WEST);
 		JPanel actions = row();
 		actions.add(Dashboard.button("Cancel", this::close));
 		JButton review = Dashboard.button("Review run", this::review);
@@ -141,6 +141,15 @@ final class RunSetup extends JPanel
 		filter.addActionListener(e -> read());
 		Dashboard.watch(filter, this::refresh);
 		refresh();
+		// Recheck previous runs' catalog additions on the client thread.
+		if (view.catalog.stream().anyMatch(id -> !Gear.STARTING_CATALOG.contains(id)))
+		{
+			view.reader.read(Source.STARTER, "", result ->
+			{
+				previews.get(Source.STARTER).putAll(result.getItems());
+				refresh();
+			});
+		}
 	}
 
 	private JRadioButton mode(String name, String description, boolean initial)
@@ -269,7 +278,12 @@ final class RunSetup extends JPanel
 
 	void updateImages(View next)
 	{
+		boolean changed = next.images != view.images;
 		view = next;
+		if (!changed)
+		{
+			return;
+		}
 		table.images(next.images);
 		refreshSprites(selection.snapshot());
 		if (reviewTable != null)
@@ -325,8 +339,9 @@ final class RunSetup extends JPanel
 		else
 		{
 			help.setText(source == Source.LOG ? "Open Collection Log and click Search in game, then Scan here. Coverage is partial."
+				: source == Source.DIARY ? "Scan for the highest completed tier in each diary. Select the gear you want."
 				: source == Source.BANK ? "Open your bank in game, then Scan. Placeholders are excluded."
-				: source == Source.STARTER ? "Choose starter items or use Find item to search beyond your catalog."
+				: source == Source.STARTER ? "Choose gear or use Find item to search by name or ID."
 				: "Click Scan to preview your current " + source.label.toLowerCase(Locale.ROOT) + ".");
 			status.setText(messages.getOrDefault(source, "Selections stay checked when you change sources."));
 			previews.get(source).forEach((id, name) -> rows.visible.add(new Choice(id, name, source)));
@@ -431,7 +446,7 @@ final class RunSetup extends JPanel
 		JScrollPane list = reviewTable.scroll();
 		list.setPreferredSize(new Dimension(540, 34 + Math.min(8, selected.size()) * 44));
 		Object[] content = {label(view.player + "   /   " + rule, 16, GOLD),
-			String.format(Locale.US, "%,d eligible GP   •   %d unlocks", gp, selected.size()),
+			String.format(Locale.US, "%,d eligible GP   |   %d unlocks", gp, selected.size()),
 			gpHint.getText(),
 			selected.isEmpty() ? "No starter permissions" : list,
 			view.run > 0 ? "The current run will be archived. Only the choices above carry over."

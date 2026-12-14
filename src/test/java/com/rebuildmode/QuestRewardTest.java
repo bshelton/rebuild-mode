@@ -16,7 +16,7 @@ public class QuestRewardTest
 {
 	private final Rebuild state = new Rebuild();
 
-	private List<QuestReward> bloodMoon()
+	private List<Reward> bloodMoon()
 	{
 		return QuestReward.scan(state, q -> q == Quest.THE_BLOOD_MOON_RISES
 			? QuestState.FINISHED : QuestState.IN_PROGRESS);
@@ -46,7 +46,7 @@ public class QuestRewardTest
 	public void partialSelectionAndStalePreviewRespectManualLocks()
 	{
 		state.start("Drop only", List.of(), 0);
-		QuestReward spear = bloodMoon().stream().filter(r -> r.id == ItemID.SUNSPEAR).findFirst().get();
+		Reward spear = bloodMoon().stream().filter(r -> r.id == ItemID.SUNSPEAR).findFirst().get();
 		spear.grant(state);
 		assertFalse(state.unlocked(ItemID.HALLOWED_FLAIL));
 		ItemAction.LOCK.apply(state, spear.id, "Sunspear", "challenge");
@@ -64,7 +64,7 @@ public class QuestRewardTest
 		SwingUtilities.invokeAndWait(() ->
 		{
 			AtomicReference<View> scanned = new AtomicReference<>();
-			Dashboard dashboard = new Dashboard(null, scanned::set);
+			Dashboard dashboard = new Dashboard(null, scanned::set, ignored -> {});
 			View view = DashboardTest.fixture();
 			dashboard.update(view, "");
 			JButton scan = DashboardTest.find(dashboard.content(), JButton.class).stream()

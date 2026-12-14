@@ -14,7 +14,7 @@ import static com.rebuildmode.StartingItems.Source;
 final class SourceSummary extends JPanel
 {
 	private static final Color[] COLORS = {RunSetup.GOLD, RunSetup.MINT, new Color(125, 182, 246),
-		new Color(192, 155, 238), new Color(235, 145, 115)};
+		new Color(192, 155, 238), new Color(235, 145, 115), new Color(95, 199, 209)};
 	private final int[] counts = new int[Source.values().length];
 	private final JLabel[] values = new JLabel[counts.length];
 	private final JLabel heading = RunSetup.label("", 17, Color.WHITE);

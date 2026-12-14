@@ -197,6 +197,33 @@ public class RunSetupTest
 	}
 
 	@Test
+	public void startingListUsesOnlyGearFromPreviousCatalog() throws Exception
+	{
+		SwingUtilities.invokeAndWait(() ->
+		{
+			Rebuild state = new Rebuild();
+			int coins = net.runelite.api.gameval.ItemID.COINS;
+			state.catalog.add(coins);
+			state.catalog.add(extra);
+			View view = new View("Test", state, new LootSession(), Map.of(coins, "Coins", extra, "Robes"), Map.of(),
+				action -> fail("preview wrote to profile"), query -> {}, (source, query, receive) ->
+				{
+					assertEquals(Source.STARTER, source);
+					assertEquals("", query);
+					receive.accept(new StartingItems.Result(Map.of(extra, "Robes"), ""));
+				}, ids -> {});
+			JTable table = DashboardTest.find(new RunSetup(view), JTable.class).get(0);
+			assertEquals(Gear.STARTING_CATALOG.size() + 1, table.getRowCount());
+			assertEquals(extra, table.getValueAt(table.getRowCount() - 1, 2));
+			for (int row = 0; row < table.getRowCount(); row++)
+			{
+				assertNotEquals(coins, table.getValueAt(row, 2));
+			}
+			assertTrue(state.catalog.contains(coins));
+		});
+	}
+
+	@Test
 	public void previewIsOptInAndRetainsSelectionsAcrossSources() throws Exception
 	{
 		SwingUtilities.invokeAndWait(() ->

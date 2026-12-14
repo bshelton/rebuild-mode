@@ -5,7 +5,9 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Insets;
 import java.awt.GridLayout;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntConsumer;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -25,9 +27,12 @@ final class GoalsPanel extends JPanel
 	private final JComboBox<String> filter = new JComboBox<>(new String[]{"All goals", "Active", "Queued", "Completed"});
 	private View view;
 
-	GoalsPanel(Runnable equipment)
+	private final IntConsumer showDrops;
+
+	GoalsPanel(Runnable equipment, IntConsumer showDrops)
 	{
 		super(new BorderLayout(0, 10));
+		this.showDrops = showDrops;
 		JPanel top = new JPanel(new BorderLayout(12, 0));
 		top.add(summary, BorderLayout.CENTER);
 		top.add(filter, BorderLayout.WEST);
@@ -53,8 +58,9 @@ final class GoalsPanel extends JPanel
 		summary.setText("");
 		if (next != null && next.run > 0)
 		{
-			summary.setText(next.goals.size() + " open   •   " + (next.queue.size() - next.goals.size()) + " completed");
+			summary.setText(next.goals.size() + " open   |   " + (next.queue.size() - next.goals.size()) + " completed");
 			int selected = filter.getSelectedIndex();
+			List<Integer> missing = new ArrayList<>();
 			for (Grinds.Goal goal : next.queue)
 			{
 				boolean active = next.grind == goal.getId();
@@ -62,7 +68,15 @@ final class GoalsPanel extends JPanel
 					|| (selected == 3 && goal.isCompleted()))
 				{
 					rows.add(card(next, goal));
+					if (!next.images.containsKey(goal.getId()))
+					{
+						missing.add(goal.getId());
+					}
 				}
+			}
+			if (!missing.isEmpty())
+			{
+				next.loadImages.accept(missing);
 			}
 			if (rows.getComponentCount() == 0)
 			{
@@ -109,11 +123,15 @@ final class GoalsPanel extends JPanel
 		}
 		head.add(icon, BorderLayout.WEST);
 		String activity = g.getSource().isEmpty() ? "All activities" : g.getSource();
-		JLabel title = RunSetup.label(v.name(id) + "   •   " + activity, 16, Color.WHITE);
-		title.setToolTipText(title.getText() + " • Created " + java.time.Instant.ofEpochMilli(g.getCreated())
-			+ (g.getStarted() == 0 ? "" : " • Started " + java.time.Instant.ofEpochMilli(g.getStarted())));
+		JLabel title = RunSetup.label(v.name(id) + "   |   " + activity, 16, Color.WHITE);
+		title.setToolTipText(title.getText() + " | Created " + java.time.Instant.ofEpochMilli(g.getCreated())
+			+ (g.getStarted() == 0 ? "" : " | Started " + java.time.Instant.ofEpochMilli(g.getStarted())));
 		head.add(title, BorderLayout.CENTER);
-		head.add(RunSetup.label(status + "   •   " + g.targetText(), 14, active ? RunSetup.MINT : RunSetup.GOLD), BorderLayout.EAST);
+		JPanel info = new JPanel(new BorderLayout(10, 0));
+		info.setOpaque(false);
+		info.add(RunSetup.label(status + "   |   " + g.targetText(), 14, active ? RunSetup.MINT : RunSetup.GOLD), BorderLayout.CENTER);
+		info.add(Dashboard.button("Drop sources", () -> showDrops.accept(id)), BorderLayout.EAST);
+		head.add(info, BorderLayout.EAST);
 		card.add(head, BorderLayout.NORTH);
 		JPanel table = new JPanel(new GridLayout(0, 5, 8, 4));
 		table.setOpaque(false);
@@ -145,7 +163,7 @@ final class GoalsPanel extends JPanel
 		if (!g.probability().isEmpty())
 		{
 			bottom.add(RunSetup.label("Chance of at least one drop   " + g.probability()
-				+ "   •   One independent roll per kill at 1 in " + g.getRate(), 12, RunSetup.GOLD), BorderLayout.CENTER);
+				+ "   |   One independent roll per kill at 1 in " + g.getRate(), 12, RunSetup.GOLD), BorderLayout.CENTER);
 		}
 		if (!g.isCompleted())
 		{
@@ -194,10 +212,10 @@ final class GoalsPanel extends JPanel
 		JTextField amount = new JTextField(g.getTarget() == 0 ? "" : String.valueOf(Math.abs(g.getTarget())));
 		JTextField rate = new JTextField(g.getRate() == 0 ? "" : String.valueOf(g.getRate()));
 		JCheckBox auto = new JCheckBox("Complete when unlocked", g.isAuto());
-		Object[] fields = {"NPC or boss name • leave blank for all activities", source,
+		Object[] fields = {"NPC or boss name | leave blank for all activities", source,
 			"Match the in-game name. KC requires an explicit kill count message.",
 			"Progress target", mode, "Target amount", amount, auto,
-			"Optional drop chance • 1 in N, only for one independent roll per kill", rate};
+			"Optional drop chance | 1 in N, only for one independent roll per kill", rate};
 		while (JOptionPane.showConfirmDialog(this, fields, "Edit " + v.name(g.getId()),
 			JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION)
 		{

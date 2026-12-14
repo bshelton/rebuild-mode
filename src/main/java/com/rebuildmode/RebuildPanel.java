@@ -20,7 +20,8 @@ final class RebuildPanel extends PluginPanel
 		add(grind);
 		add(kills);
 		add(gp);
-		JButton overlay = new JButton("Toggle overlay");
+		JButton overlay = new JButton("Toggle grind overlay");
+		overlay.setToolTipText("Start a grind in Goals to see its progress in game.");
 		overlay.addActionListener(e -> toggle.run());
 		add(overlay);
 	}

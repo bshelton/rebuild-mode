@@ -24,6 +24,10 @@ import net.runelite.client.util.AsyncBufferedImage;
 // Only visible rows and a small margin need sprites, even for a full bank.
 final class SetupTable extends JTable
 {
+	private static final Color INCLUDED = new Color(36, 62, 57);
+	private static final Color ALTERNATE = new Color(44, 47, 54);
+	private static final javax.swing.border.Border PADDING = BorderFactory.createEmptyBorder(0, 8, 0, 8);
+	private Map<Integer, AsyncBufferedImage> available;
 	private final Map<Integer, ImageIcon> icons = new HashMap<>();
 	private final Set<Integer> requested = new HashSet<>();
 	private final Consumer<List<Integer>> load;
@@ -105,7 +109,7 @@ final class SetupTable extends JTable
 		List<Integer> missing = new ArrayList<>();
 		for (int id : ids)
 		{
-			if (!icons.containsKey(id) && requested.add(id))
+			if (!available.containsKey(id) && requested.add(id))
 			{
 				missing.add(id);
 			}
@@ -118,12 +122,22 @@ final class SetupTable extends JTable
 
 	void images(Map<Integer, AsyncBufferedImage> images)
 	{
-		images.forEach((id, image) -> icons.computeIfAbsent(id, key ->
+		available = images;
+		repaint();
+	}
+
+	private ImageIcon icon(int id)
+	{
+		AsyncBufferedImage image = available.get(id);
+		if (image == null)
+		{
+			return null;
+		}
+		return icons.computeIfAbsent(id, key ->
 		{
 			image.onLoaded(this::repaint);
 			return new ImageIcon(image);
-		}));
-		repaint();
+		});
 	}
 
 	@Override
@@ -137,15 +151,15 @@ final class SetupTable extends JTable
 	{
 		Component cell = super.prepareRenderer(renderer, row, column);
 		boolean included = Boolean.TRUE.equals(getValueAt(row, 0));
-		cell.setBackground(included ? new Color(36, 62, 57) : isRowSelected(row) ? getSelectionBackground()
-			: row % 2 == 0 ? RunSetup.SURFACE : new Color(44, 47, 54));
+		cell.setBackground(included ? INCLUDED : isRowSelected(row) ? getSelectionBackground()
+			: row % 2 == 0 ? RunSetup.SURFACE : ALTERNATE);
 		cell.setForeground(column == 1 ? (included ? RunSetup.MINT : Color.WHITE) : RunSetup.MUTED);
 		if (cell instanceof JLabel)
 		{
 			JLabel label = (JLabel) cell;
-			label.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+			label.setBorder(PADDING);
 			label.setIconTextGap(10);
-			label.setIcon(column == 1 ? icons.get((Integer) getValueAt(row, 2)) : null);
+			label.setIcon(column == 1 ? icon((Integer) getValueAt(row, 2)) : null);
 			label.setToolTipText(label.getText());
 		}
 		return cell;

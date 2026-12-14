@@ -32,18 +32,9 @@ final class QuestReward
 		Map.entry(THE_FREMENNIK_ISLES, List.of(ItemID.FRIS_KINGLY_HELM)),
 		Map.entry(UNDERGROUND_PASS, List.of(ItemID.IBANSTAFF)));
 
-	final Quest quest;
-	final int id;
-
-	private QuestReward(Quest quest, int id)
+	static List<Reward> scan(Rebuild state, Function<Quest, QuestState> read)
 	{
-		this.quest = quest;
-		this.id = id;
-	}
-
-	static List<QuestReward> scan(Rebuild state, Function<Quest, QuestState> read)
-	{
-		List<QuestReward> results = new ArrayList<>();
+		List<Reward> results = new ArrayList<>();
 		if (state.run > 0)
 		{
 			for (Quest quest : Quest.values())
@@ -55,21 +46,12 @@ final class QuestReward
 					{
 						if (!state.permissions.containsKey(id))
 						{
-							results.add(new QuestReward(quest, id));
+							results.add(new Reward(id, Rebuild.Kind.QUEST_REWARD, quest.getId(), quest.getName()));
 						}
 					}
 				}
 			}
 		}
 		return results;
-	}
-
-	void grant(Rebuild state)
-	{
-		if (!state.permissions.containsKey(id))
-		{
-			state.apply(Rebuild.Event.action(Rebuild.Kind.QUEST_REWARD, id, 0,
-				Integer.toString(quest.getId()), quest.getName()));
-		}
 	}
 }

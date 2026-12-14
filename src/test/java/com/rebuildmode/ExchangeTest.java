@@ -208,6 +208,8 @@ public class ExchangeTest
 				action -> action.accept(state), query -> {}, (source, query, callback) -> {}, ids -> {});
 			panel.updateView(v);
 			panel.updateView(v);
+			String label = DashboardTest.find(panel, javax.swing.JComboBox.class).get(0).getSelectedItem().toString();
+			assertEquals(String.format("Slot 1  |  Buy   10 × Helm  |  %,d GP  |  %s", 18000, first().getReference()), label);
 			assertTrue(DashboardTest.find(panel, javax.swing.JButton.class).stream()
 				.anyMatch(b -> "Review".equals(b.getText()) && b.isEnabled()));
 			panel.updateView(null);

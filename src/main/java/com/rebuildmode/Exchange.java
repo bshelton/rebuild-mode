@@ -141,7 +141,7 @@ final class Exchange
 		}
 		Snapshot order = new Snapshot(slot, BUYING, raw, quantity, price, 0, 0);
 		state.apply(new Rebuild.Event(System.currentTimeMillis(), GE_RESERVE, id, raw, 0, order.key(),
-			"Slot " + (slot + 1) + " • Hold " + (price * quantity) + " GP for " + quantity + " × " + price));
+			"Slot " + (slot + 1) + " | Hold " + (price * quantity) + " GP for " + quantity + " × " + price));
 		return true;
 	}
 
@@ -165,15 +165,15 @@ final class Exchange
 		}
 		boolean funded = !baseline && order != null && order.matches(next, canonical);
 		String ref = "GE-" + state.history.size();
-		String note = "Slot " + (next.slot + 1) + " • " + next.state + " • " + next.filled + "/" + next.total;
+		String note = "Slot " + (next.slot + 1) + " | " + next.state + " | " + next.filled + "/" + next.total;
 		state.apply(new Rebuild.Event(System.currentTimeMillis(), baseline ? GE_BASELINE : GE_UPDATE,
 			canonical, next.id, next.amount, next.key(), note));
 		Fill fill = pending.get(ref);
 		if (funded && fill != null && !fill.isAmbiguous() && fill.amount <= state.availableGp())
 		{
 			state.apply(Rebuild.Event.action(GE_BUY, canonical, fill.amount, ref,
-				"Funded GE purchase • Slot " + (next.slot + 1) + " • " + fill.quantity + " × item #" + canonical
-					+ (fill.debitOnly ? " • Manual re-lock preserved" : "")));
+				"Funded GE purchase | Slot " + (next.slot + 1) + " | " + fill.quantity + " × item #" + canonical
+					+ (fill.debitOnly ? " | Manual re-lock preserved" : "")));
 		}
 	}
 

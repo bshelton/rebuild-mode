@@ -9,7 +9,7 @@ public interface RebuildModeConfig extends Config
 {
 	String GROUP = "rebuild-mode";
 
-	@ConfigItem(keyName = "overlay", name = "Progress overlay", description = "Show unlocked gear count in game")
+	@ConfigItem(keyName = "overlay", name = "Grind overlay", description = "Show progress only while a grind is active")
 	default boolean overlay()
 	{
 		return true;
@@ -22,7 +22,14 @@ public interface RebuildModeConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(keyName = "compact", name = "Compact overlay", description = "Hide GP and session estimates")
+	@ConfigItem(keyName = "autoPickups", name = "Auto-confirm pickups",
+		description = "Confirm exact NPC drop matches after Take and an inventory gain. Credit matched coins automatically.")
+	default boolean autoPickups()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "compact", name = "Compact overlay", description = "Show only the active item and its progress")
 	default boolean compact()
 	{
 		return false;

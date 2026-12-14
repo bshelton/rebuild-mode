@@ -21,6 +21,11 @@ final class UnlockOverlay extends Overlay
 	private static final long DURATION = 4_000_000_000L;
 	private static final Color GOLD = new Color(255, 205, 94);
 	private static final Color MINT = new Color(129, 223, 179);
+	private static final Color BACKGROUND = new Color(24, 28, 34, 245);
+	private static final Color SLOT = new Color(53, 58, 62);
+	private static final Font HEADER = new Font(Font.SANS_SERIF, Font.BOLD, 11);
+	private static final Font ITEM = HEADER.deriveFont(15f);
+	private static final Font SOURCE = HEADER.deriveFont(Font.PLAIN, 12f);
 	private final RebuildModeConfig config;
 	private final LongSupplier clock;
 	private final Deque<Notice> notices = new ArrayDeque<>();
@@ -82,9 +87,10 @@ final class UnlockOverlay extends Overlay
 		switch (grant.kind)
 		{
 			case PICKUP:
-			case CONFIRM_DROP: source = "Drop • " + grant.note; break;
+			case CONFIRM_DROP: source = "Drop | " + grant.note; break;
+			case DIARY_REWARD: source = count == 1 ? grant.note : "Diary rewards"; break;
 			case QUEST_REWARD: source = count == 1 ? grant.note : "Quest rewards"; break;
-			case GE_BUY: source = String.format("Grand Exchange • %,d GP", grant.amount); break;
+			case GE_BUY: source = String.format("Grand Exchange | %,d GP", grant.amount); break;
 			case MANUAL_UNLOCK: source = "Manual unlock"; break;
 			default: return;
 		}
@@ -101,6 +107,10 @@ final class UnlockOverlay extends Overlay
 	@Override
 	public Dimension render(Graphics2D graphics)
 	{
+		if (notices.isEmpty())
+		{
+			return null;
+		}
 		if (!config.unlockNotifications())
 		{
 			clear();
@@ -123,24 +133,24 @@ final class UnlockOverlay extends Overlay
 		{
 			g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 			g.setComposite(AlphaComposite.SrcOver.derive(alpha));
-			g.setColor(new Color(24, 28, 34, 245));
+			g.setColor(BACKGROUND);
 			g.fillRoundRect(0, 0, 294, 72, 12, 12);
 			g.setColor(GOLD);
 			g.drawRoundRect(0, 0, 293, 71, 12, 12);
-			g.setColor(new Color(53, 58, 62));
+			g.setColor(SLOT);
 			g.fillRoundRect(10, 12, 48, 48, 9, 9);
 			if (notice.sprite != null)
 			{
 				g.drawImage(notice.sprite, 34 - notice.sprite.getWidth() / 2, 36 - notice.sprite.getHeight() / 2, null);
 			}
 			g.setColor(MINT);
-			g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 11));
+			g.setFont(HEADER);
 			g.drawString("ITEM UNLOCKED", 68, 18);
 			g.setColor(GOLD);
-			g.setFont(g.getFont().deriveFont(15f));
+			g.setFont(ITEM);
 			g.drawString(fit(g, notice.name), 68, 39);
 			g.setColor(Color.WHITE);
-			g.setFont(g.getFont().deriveFont(Font.PLAIN, 12f));
+			g.setFont(SOURCE);
 			g.drawString(fit(g, notice.source), 68, 57);
 			g.setColor(MINT);
 			g.fillRect(10, 67, (int) (274 * (1d - (double) elapsed / DURATION)), 2);

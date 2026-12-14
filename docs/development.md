@@ -10,13 +10,19 @@ Based on the [official template](https://github.com/runelite/example-plugin/tree
 | M3 implemented | GE review, coin credits, sale attribution, funded buys, quest scans, goal queue, session and lifetime stats, KC, optional probability and filters | In-game checks for transaction timing, KC formats, filter coverage and UI |
 | M4 in progress | CI, packaging tests, dashboard performance pass, release checklist and local recovery | Accessibility, export, live performance and release review |
 
+## Version 0.3.0
+
+This update adds diary reward imports, automatic pickup matching, an offline drop browser and a grind-only progress overlay. It also filters starting gear, fixes unsupported font separators and reduces snapshot allocations. The first Hub release was 0.2.2.
+
+Version 0.3.0 reads existing schema 1 journals. The older client cannot replay the new DIARY_REWARD event. Back up your local profile before switching between development and older Hub builds. Never overwrite an unreadable journal.
+
 ## Implementation limits
 
 - A run stays active until cleared or replaced. Archived runs remain searchable in History. No restoring archived runs or automatic carryover. Manual overrides remain available in both.
-- NPC loot automatically adds newly detected gear to Equipment and queues it for review. The same gear classification is used for GE purchases and drops. Reviewing a pickup grants permission. Tracking alone does not. RuneLite canonicalization handles noted IDs and supported worn forms. Placeholder loot is ignored. The plugin does not infer ownership, equivalent upgrades, kill counts or pickup from inventory changes.
+- NPC loot automatically adds newly detected gear to Equipment and queues it for review. The same gear classification is used for GE purchases and drops. An exact Take and inventory match can confirm a pickup and credit coins automatically. Tracking alone does not. RuneLite canonicalization handles noted IDs and supported worn forms. Placeholder loot is ignored. The plugin does not infer ownership, equivalent upgrades, kill counts or pickup from inventory changes alone.
 - The sole loot adapter is Loot Tracker's NPC event. It requires Loot Tracker to be running. No forced dependency or automatic setting changes. Matching stacks from the same source in one tick are collapsed regardless of order. Exact stored observation references are rejected on replay. RuneLite supplies no durable unique drop ID here. Distinct identical kills in that tick may merge, so the review count may be low. A later delivery with a new timestamp and tick cannot be distinguished from a fresh drop reliably. Use Dismiss for duplicates.
 - Session estimates reset on a new run, logout or plugin restart. Activity and goal totals replay from the journal. Only explicit kill-count messages in game and spam channels contribute to KC. Unrecognized messages and activity name variants can undercount. Loot Tracker supplies the separate loot estimates.
-- No plugin network calls, remote services, account credentials, bundled item art, gameplay automation or client frame changes. Reviewed [Plugin Hub guidance](https://github.com/runelite/plugin-hub), [review process](https://github.com/runelite/runelite/wiki/Plugin-Hub-Review) and [restricted features](https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features). The [Plugin Hub submission](https://github.com/runelite/plugin-hub/pull/22399) is open for review.
+- No plugin network calls, remote services, account credentials, bundled item art, gameplay automation or client frame changes. Reviewed [Plugin Hub guidance](https://github.com/runelite/plugin-hub), [review process](https://github.com/runelite/runelite/wiki/Plugin-Hub-Review) and [restricted features](https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features). The [Plugin Hub submission](https://github.com/runelite/plugin-hub/pull/22399) was merged on December 14, 2026.
 
 ## Architecture and recovery
 
@@ -30,9 +36,36 @@ Based on the [official template](https://github.com/runelite/example-plugin/tree
 
 ## Verification
 
+Run the commands below from the repository root with a JDK that supports the Gradle wrapper. Development used JDK 21 with Java 11 output.
+
+```sh
+./gradlew clean test build
+./gradlew dependencyInsight --dependency net.runelite:client --configuration compileClasspath
+./gradlew run
+```
+
+On Windows use `gradlew.bat`. For sign-in follow [Using Jagex Accounts](https://github.com/runelite/runelite/wiki/Using-Jagex-Accounts).
+
 The Gradle build and 87 automated tests passed, including reservation accounting, partial fills, banner rendering and expiry, goal replay, KC deduplication, session reset, equipment filters, probability, quest grants and re-locks, partial GE fills, concurrent budgets, stale reviews, coin credits, equip click filtering and cancellation, item menu choices, override replay, marker drawing and toggles, cooldowns, partial pickups, repeat observations, quantity removal, stale drops, switching modes without losing draft choices, GE policy and confirmation routing, run clearing and reload, draft selection across sources, exclusion rules, grouped GP amounts, import provenance and journal reload. Coverage includes two account keys, two runs, stale and repeated observations, reviewed grants, manual revocations, estimation, ledger bounds, missing prices and sprites, JSON replay and invalid data, goals, dashboard filtering and overlay rendering. Tests use synthetic data and in-memory JSON. They do not prove game behavior or filesystem durability.
 
 The M3 development client initialized and registered the plugin and GE listener. Startup alone does not verify gameplay. Automated UI checks use synthetic data. No game input is automated.
+
+### Offline data and performance review, December 14, 2026
+
+The local build packages the drop table (124,425 compressed bytes) and toolbar icon. Source review and a scan of the compiled classes found one external URL, the item Wiki page opened by a user click through RuneLite LinkBrowser. The plugin has no HTTP client, telemetry, update polling or remote data fetch. RuneLite supplies its shared prices, item definitions, images and settings. RuneLite itself, including its settings sync, has separate network behavior.
+
+The Drop sources tab loads the packaged table off the event thread on first use. Only the selected item's rows become individual objects. Closing the dashboard releases the index and list model. The journal shares immutable completed pages between snapshots. The pickup matcher discards expired evidence without removing pending drops. Gear and progress overlays skip unused work and reuse display components. Run and profile transitions clear sprite references.
+
+Local synthetic measurements used JDK 21 with a fixed 128 MiB heap. The index estimate is a post-GC heap difference after warming the loader. Allocations are calling-thread bytes per operation after 15 warmups. Searches used 500 repetitions of `whip`. The journal test started with 5,000 NPC observations, 2,500 confirmed pickups and 750 item names. Each of 350 iterations appended a GP adjustment and constructed a View using the same mutable name map. The test deliberately excludes the additional name and sprite snapshot reuse in the live session.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Drop index retained heap, approximate | 3,091,744 B | 1,010,480 B |
+| Drop index search allocations | 77,254 B | 262 B |
+| Journal update and view allocations | 85,304 B | 24,468 B |
+| Journal update and view median | 41.1 µs | 12.1 µs |
+
+These measurements exclude live game rendering, network traffic and storage latency. Save files remain compatible. Each background save still serializes the full history and backs up the previous file. At about 7,900 events, serialization alone allocated about 1.5 MB of temporary objects and took about 0.9 ms median with a null writer. Long-running profiles still need live storage and heap measurements. No history is pruned.
 
 ### Dashboard performance checks
 
@@ -50,13 +83,15 @@ Only the selected tab renders changed data. A hidden dashboard keeps its latest 
 
 ### Manual acceptance checks
 
+- [ ] Compare setup and active diary scans against the in-game journal for mixed tiers, including Karamja and Kourend. Check images, partial selection, re-locks and history after reload. Verify the completion flags with claimed and unclaimed rewards. [DiaryReward](../src/main/java/com/rebuildmode/DiaryReward.java) uses named RuneLite varbits on the client thread only on request.
+
 - [ ] Log in, check player name, start with one starter and zero GP. Move, resize, close and reopen the window. Verify native images and normal game focus.
 - [x] Bank, inventory and equipment scans worked in a manual in-game test on December 13, 2026.
 - [x] The Collection Log scan worked in a manual check on December 13, 2026. Full log coverage remains unverified.
 - [ ] Check that bank placeholders are excluded, duplicate IDs count once and an excluded item stays locked after withdrawal.
 - [ ] Scan an obtained and an unobtained Collection Log entry, test search and page scans, and verify the review list and History match your selections. Test cancel and logout during setup.
 - [ ] Set a grind and check the sidebar, dashboard and overlay agree. Move, hide and restore the overlay.
-- [ ] Observe a gear drop outside the initial catalog. Verify it starts pending, has no eligible GP effect, and grants once on confirmation. Re-lock, restart and check history.
+- [ ] Observe a gear drop outside the initial catalog. Verify an exact pickup unlocks gear once without crediting its estimated value. Verify an exact coin pickup credits once. Disable Auto-confirm pickups and check manual review. Re-lock, restart and check history.
 - [ ] Add a manual credit and debit. Verify estimates stay separate and negative balances are rejected.
 - [ ] Hop worlds, switch accounts, disable and re-enable. Check isolation, no duplicate windows and restoration after restart.
 - [ ] On a test profile, cancel a new run, then confirm one. Check the old history remains and no grants or balance carry over.

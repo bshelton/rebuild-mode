@@ -9,7 +9,7 @@ final class StartingItems
 {
 	enum Source
 	{
-		STARTER("Starter"), INVENTORY("Inventory"), EQUIPMENT("Equipment"), BANK("Bank"), LOG("Collection log");
+		STARTER("Starter"), INVENTORY("Inventory"), EQUIPMENT("Equipment"), BANK("Bank"), LOG("Collection log"), DIARY("Achievement diaries");
 
 		final String label;
 
