@@ -23,6 +23,7 @@ import net.runelite.api.Player;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.MenuOpened;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.GameStateChanged;
@@ -38,6 +39,7 @@ import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.ItemStack;
+import net.runelite.client.game.ItemStats;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.loottracker.LootReceived;
@@ -108,6 +110,17 @@ public class RebuildModePlugin extends Plugin
 	}
 
 	@Subscribe
+	public void onChatMessage(ChatMessage event)
+	{
+		Session session = active;
+		if ((event.getType() == ChatMessageType.GAMEMESSAGE || event.getType() == ChatMessageType.SPAM)
+			&& session != null && session.ready() && session.state.grinds.message(session.state, event.getMessage()))
+		{
+			session.publish(true);
+		}
+	}
+
+	@Subscribe
 	public void onGameTick(GameTick event)
 	{
 		Session session = active;
@@ -128,6 +141,11 @@ public class RebuildModePlugin extends Plugin
 			{
 				session.publish(true);
 			}
+		}
+		if (session != null && session.ready() && session.state.grind != 0 && ++session.activeTicks >= 50)
+		{
+			session.flushTicks();
+			session.publish(true);
 		}
 		if (session != null && session.dirty && session.ready())
 		{
@@ -379,6 +397,11 @@ public class RebuildModePlugin extends Plugin
 			{
 				if (profile != null || lastStatus != check)
 				{
+					if (state != null && activeTicks > 0)
+					{
+						flushTicks();
+						save();
+					}
 					generation++;
 					profile = null;
 					state = null;
@@ -507,8 +530,21 @@ public class RebuildModePlugin extends Plugin
 			}
 		}
 
+		private int activeTicks;
+
+		void flushTicks()
+		{
+			if (activeTicks > 0 && state.grind != 0)
+			{
+				state.apply(Rebuild.Event.action(Rebuild.Kind.ACTIVE_TICKS, state.grind, activeTicks, "", ""));
+			}
+			activeTicks = 0;
+		}
+
 		void resetSession()
 		{
+			activeTicks = 0;
+			state.grinds.newSession();
 			baselineTicks = 3;
 			loot = new LootSession();
 			containers = new ContainerTracker(client, items, gearOverlay);
@@ -543,10 +579,22 @@ public class RebuildModePlugin extends Plugin
 			for (int id : state.catalog)
 			{
 				names.computeIfAbsent(id, i -> items.getItemComposition(i).getMembersName());
-				if (Gear.STARTING_CATALOG.contains(id) || id == state.grind)
+				if (!loot.equipment.containsKey(id))
+				{
+					ItemStats stats = items.getItemStats(id);
+					if (stats != null)
+					{
+						loot.equipment.put(id, GearFilter.of(stats));
+					}
+				}
+				if (Gear.STARTING_CATALOG.contains(id))
 				{
 					images.computeIfAbsent(id, i -> items.getImage(i));
 				}
+			}
+			for (Grinds.Goal goal : state.grinds.snapshot(state))
+			{
+				images.computeIfAbsent(goal.getId(), i -> items.getImage(i));
 			}
 			for (Rebuild.Event drop : state.pending.values())
 			{
@@ -564,6 +612,7 @@ public class RebuildModePlugin extends Plugin
 				{
 					try
 					{
+						flushTicks();
 						action.accept(state);
 						if (state.run != run)
 						{

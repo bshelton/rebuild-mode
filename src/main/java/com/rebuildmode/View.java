@@ -18,6 +18,9 @@ final class View
 	final List<Exchange.Fill> fills;
 	final String loot;
 	final int grind;
+	final List<Grinds.Goal> queue;
+	final Grinds.Goal active;
+	final Map<Integer, GearFilter> equipment;
 	final List<Integer> catalog;
 	final Set<Integer> goals;
 	final Map<Integer, Rebuild.Event> permissions;
@@ -54,6 +57,9 @@ final class View
 		gp = String.format("%,d", state.balance);
 		loot = session.estimate();
 		grind = state.grind;
+		queue = state.grinds.snapshot(state);
+		active = queue.stream().filter(g -> g.getId() == grind).findFirst().orElse(null);
+		equipment = Map.copyOf(session.equipment);
 		goals = Set.copyOf(state.goals);
 		permissions = Map.copyOf(state.permissions);
 		pending = List.copyOf(state.pending.values());

@@ -15,7 +15,8 @@ final class Rebuild
 	{
 		START, CLEAR, TRACK, STARTER, BANK_IMPORT, COLLECTION_LOG_IMPORT, MANUAL_UNLOCK, REVOKE, PENDING, CONFIRM_DROP, DISMISS,
 		GOAL, GRIND, PAUSE, REMOVE_GOAL, ADJUST_GP, LOOT, PICKUP, REMOVE_LOOT,
-		GE_BASELINE, GE_UPDATE, GE_IGNORE, GE_SELL, GE_BUY, CREDIT_COINS, QUEST_REWARD
+		GE_BASELINE, GE_UPDATE, GE_IGNORE, GE_SELL, GE_BUY, CREDIT_COINS, QUEST_REWARD,
+		GOAL_SETTINGS, COMPLETE_GOAL, PRIORITIZE, GRIND_LOOT, ACTIVE_TICKS, BOSS_KC, RESET_GRIND_SESSION
 	}
 
 	static final class Event
@@ -53,6 +54,7 @@ final class Rebuild
 	final Set<String> quantityOnly = new LinkedHashSet<>();
 	final Map<String, LootLot> lots = new LinkedHashMap<>();
 	private final Set<String> observations = new LinkedHashSet<>();
+	Grinds grinds = new Grinds();
 	Exchange exchange = new Exchange();
 	int run;
 	int runCount;
@@ -124,8 +126,23 @@ final class Rebuild
 
 	void apply(Event e)
 	{
+		applyEvent(e);
+		if ((permissions.get(e.id) == e || e.kind == Kind.GOAL_SETTINGS) && grinds.shouldComplete(this, e.id))
+		{
+			grinds.apply(this, Event.action(Kind.COMPLETE_GOAL, e.id, 0, "", "Unlocked"));
+		}
+	}
+
+	private void applyEvent(Event e)
+	{
 		require(e.time > 0 && e.note != null && e.reference != null && e.kind != null);
 		require(run > 0 || e.kind == Kind.START);
+		if (e.kind == Kind.BOSS_KC)
+		{
+			grinds.apply(this, e);
+			history.add(e);
+			return;
+		}
 		if (e.kind == Kind.GE_BASELINE || e.kind == Kind.GE_UPDATE)
 		{
 			exchange.record(e, history.size(), balance);
@@ -174,6 +191,7 @@ final class Rebuild
 				resetCatalog();
 				permissions.clear();
 				goals.clear();
+				grinds = new Grinds();
 				pending.clear();
 				lots.clear();
 				exchange = new Exchange();
@@ -249,22 +267,16 @@ final class Rebuild
 				quantityOnly.remove(e.reference);
 				break;
 			case GOAL:
-				require(goals.add(e.id));
-				break;
 			case GRIND:
-				require(goals.contains(e.id));
-				grind = e.id;
-				break;
 			case PAUSE:
-				require(grind == e.id);
-				grind = 0;
-				break;
 			case REMOVE_GOAL:
-				require(goals.remove(e.id));
-				if (grind == e.id)
-				{
-					grind = 0;
-				}
+			case GOAL_SETTINGS:
+			case PRIORITIZE:
+			case COMPLETE_GOAL:
+			case GRIND_LOOT:
+			case RESET_GRIND_SESSION:
+			case ACTIVE_TICKS:
+				grinds.apply(this, e);
 				break;
 			case ADJUST_GP:
 				require(e.amount != 0 && !e.note.isBlank());

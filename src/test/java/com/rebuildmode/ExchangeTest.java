@@ -161,6 +161,31 @@ public class ExchangeTest
 	}
 
 	@Test
+	public void bondAndDiscontinuousOfferCannotSettle()
+	{
+		start(20000);
+		int bond = ItemID.OSRS_BOND;
+		state.exchange.observe(state, new Exchange.Snapshot(0, BOUGHT, bond, 1, 100, 1, 100), bond, false);
+		assertTrue(first().getExclusion().contains("Bonds"));
+		rejects(() -> state.apply(Rebuild.Event.action(GE_BUY, bond, 100, first().getReference(), "test")));
+		state.apply(Rebuild.Event.action(GE_IGNORE, bond, 0, first().getReference(), "excluded"));
+		update(0, BOUGHT, 10, 1000, false);
+		assertTrue(first().getExclusion().contains("empty slot"));
+		rejects(() -> review(GE_BUY, 1000));
+	}
+
+	@Test
+	public void latePickupCannotFundPreexistingSale()
+	{
+		start(0);
+		update(0, SOLD, 10, 20000, false);
+		state.observe(new Rebuild.Event(first().getObservedAt() + 1, LOOT, ITEM, ITEM, 10, "late", "NPC"));
+		state.confirmPickup("late", 10);
+		rejects(() -> review(GE_SELL, 19000));
+		assertEquals(10, state.lots.get("late").getRemaining());
+	}
+
+	@Test
 	public void priorPurchaseCannotOverrideManualRelock()
 	{
 		start(20000);

@@ -37,6 +37,16 @@ final class ProgressOverlay extends OverlayPanel
 		panelComponent.getChildren().add(LineComponent.builder().left(snapshot.current()).build());
 		if (!config.compact())
 		{
+			if (snapshot.active != null)
+			{
+				panelComponent.getChildren().add(LineComponent.builder().left("Session KC")
+					.right(snapshot.active.getSession().kc()).build());
+				if (snapshot.active.getTarget() != 0)
+				{
+					panelComponent.getChildren().add(LineComponent.builder().left("Target")
+						.right(snapshot.active.targetText()).rightColor(Color.ORANGE).build());
+				}
+			}
 			panelComponent.getChildren().add(LineComponent.builder().left("Eligible GP").right(snapshot.gp).build());
 			panelComponent.getChildren().add(LineComponent.builder().left("Loot est.").right(snapshot.loot).build());
 		}

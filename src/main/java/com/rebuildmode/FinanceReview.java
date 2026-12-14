@@ -68,7 +68,7 @@ final class FinanceReview extends JPanel
 		}
 		else if (fill.isAmbiguous())
 		{
-			reason = "Pre-existing, ambiguous or excluded offer. Dismiss or correct the ledger manually.";
+			reason = fill.getExclusion();
 		}
 		else if (fill.isBuy())
 		{
@@ -78,12 +78,13 @@ final class FinanceReview extends JPanel
 			}
 			else if (Math.min(view.balance, fill.getBudget()) < fill.getAmount())
 			{
-				reason = "Insufficient eligible GP for this fill.";
+				reason = String.format("Only %,d GP remains eligible for this purchase.", Math.min(view.balance, fill.getBudget()));
 			}
 		}
 		else if (Exchange.available(view.lots, fill) < fill.getQuantity())
 		{
-			reason = "Insufficient confirmed loot. Review pickups or dismiss this sale.";
+			reason = String.format("Confirmed loot covers %,d of %,d. Review pickups or dismiss this sale.",
+				Exchange.available(view.lots, fill), fill.getQuantity());
 		}
 		detail.setText(reason == null ? "Confirm collection and attribution before updating eligible GP." : reason);
 		apply.setEnabled(reason == null);
@@ -92,10 +93,18 @@ final class FinanceReview extends JPanel
 
 	private void dismiss()
 	{
+		View snapshot = view;
 		Exchange.Fill fill = selected();
 		if (fill != null)
 		{
-			view.edit.accept(s -> s.apply(Rebuild.Event.action(GE_IGNORE, fill.getId(), 0, fill.getReference(), "Dismissed " + fill.getReference())));
+			String note = fill.getReference() + " • " + (fill.isBuy() ? "Buy" : "Sale") + " × " + fill.getQuantity()
+				+ " • " + fill.getAmount() + " GP • " + detail.getText();
+			if (JOptionPane.showConfirmDialog(this, "Dismiss this fill without changing GP or permissions?",
+				"Dismiss " + view.name(fill.getId()), JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION)
+			{
+				// The view can change while the confirmation dialog is open.
+				snapshot.edit.accept(s -> s.apply(Rebuild.Event.action(GE_IGNORE, fill.getId(), 0, fill.getReference(), note)));
+			}
 		}
 	}
 
@@ -108,6 +117,7 @@ final class FinanceReview extends JPanel
 			return;
 		}
 		String item = fill.getQuantity() + " × " + snapshot.name(fill.getId());
+		String audit = "Slot " + (fill.getSlot() + 1) + " • " + fill.getAmount() + " GP reported • " + item;
 		JTextField net = new JTextField();
 		Object[] message = fill.isBuy()
 			? new Object[]{item, String.format("Confirm you collected this purchase for %,d GP.", fill.getAmount()),
@@ -127,7 +137,7 @@ final class FinanceReview extends JPanel
 				throw new NumberFormatException();
 			}
 			snapshot.edit.accept(s -> s.apply(Rebuild.Event.action(fill.isBuy() ? GE_BUY : GE_SELL,
-				fill.getId(), gp, fill.getReference(), fill.getReference() + " • Collected " + item)));
+				fill.getId(), gp, fill.getReference(), fill.getReference() + " • " + audit)));
 		}
 		catch (NumberFormatException ex)
 		{

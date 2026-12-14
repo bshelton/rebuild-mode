@@ -7,7 +7,7 @@ Based on the [official template](https://github.com/runelite/example-plugin/tree
 | M0 | Standard plugin metadata, development launcher, sidebar, resizable Swing window, native sprites, movable overlay, profile and NPC loot subscriptions | Real sprites, multiple monitors, resize and reopen under a live login |
 | M1 | Account-scoped runs, reviewed baseline, 12 initial gear cards, catalog additions, manual decisions, pending drops, active grind, session estimate, signed ledger, archived history | Real account switching, drops, persistence on disk, logout, world hops and plugin reload |
 | M2 | One-time starting imports, partial Collection Log preview, three gear overlays, item menus, optional equip blocking, worn warnings, observed ownership, quantity review and pickup matching | Full Collection Log coverage, marker positions, warnings, real drop timing and persistence across restarts |
-| M3 in progress | GE fill review, confirmed coin credits, sale attribution, funded PvM purchases and quest reward scans | Live transaction checks, stronger collection evidence, grind statistics, KC and filters |
+| M3 implemented | GE review, coin credits, sale attribution, funded buys, quest scans, goal queue, session and lifetime stats, KC, optional probability and filters | In-game checks for transaction timing, KC formats, filter coverage and UI |
 | M4 in progress | CI, packaging tests, release checklist and local recovery instructions in place | Accessibility, performance, export, in-game verification and release review |
 
 ## Implementation limits
@@ -15,7 +15,7 @@ Based on the [official template](https://github.com/runelite/example-plugin/tree
 - A run stays active until cleared or replaced. Archived runs remain searchable in History. No restoring archived runs or automatic carryover. Manual overrides remain available in both.
 - NPC loot automatically adds newly detected gear to Equipment and queues it for review. The same gear classification is used for GE purchases and drops. Reviewing a pickup grants permission. Tracking alone does not. RuneLite canonicalization handles noted IDs and supported worn forms. Placeholder loot is ignored. The plugin does not infer ownership, equivalent upgrades, kill counts or pickup from inventory changes.
 - The sole loot adapter is Loot Tracker's NPC event. It requires Loot Tracker to be running. No forced dependency or automatic setting changes. Matching stacks from the same source in one tick are collapsed regardless of order. Exact stored observation references are rejected on replay. RuneLite supplies no durable unique drop ID here. Distinct identical kills in that tick may merge, so the review count may be low. A later delivery with a new timestamp and tick cannot be distinguished from a fresh drop reliably. Use Dismiss for duplicates.
-- Session estimates reset on a new run, logout or plugin restart. The grid includes goals as a filter and actions on each card. Richer slot, style and ownership filters and dedicated goal statistics are deferred.
+- Session estimates reset on a new run, logout or plugin restart. Activity and goal totals replay from the journal. Only explicit kill-count messages in game and spam channels contribute to KC. Unrecognized messages and activity name variants can undercount. Loot Tracker supplies the separate loot estimates.
 - No plugin network calls, remote services, account credentials, bundled item art, gameplay automation or client frame changes. Reviewed [Plugin Hub guidance](https://github.com/runelite/plugin-hub), [review process](https://github.com/runelite/runelite/wiki/Plugin-Hub-Review) and [restricted features](https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features). No Hub submission or CI approval.
 
 ## Architecture and recovery
@@ -30,7 +30,7 @@ Based on the [official template](https://github.com/runelite/example-plugin/tree
 
 ## Verification
 
-The Gradle build and 61 automated tests passed, including quest grants and re-locks, partial GE fills, concurrent budgets, stale reviews, coin credits, equip click filtering and cancellation, item menu choices, override replay, marker drawing and toggles, cooldowns, partial pickups, repeat observations, quantity removal, stale drops, switching modes without losing draft choices, GE policy and confirmation routing, run clearing and reload, draft selection across sources, exclusion rules, grouped GP amounts, import provenance and journal reload. Coverage includes two account keys, two runs, stale and repeated observations, reviewed grants, manual revocations, estimation, ledger bounds, missing prices and sprites, JSON replay and invalid data, goals, dashboard filtering and overlay rendering. Tests use synthetic data and in-memory JSON. They do not prove game behavior or filesystem durability.
+The Gradle build and 72 automated tests passed, including goal replay, KC deduplication, session reset, equipment filters, probability, quest grants and re-locks, partial GE fills, concurrent budgets, stale reviews, coin credits, equip click filtering and cancellation, item menu choices, override replay, marker drawing and toggles, cooldowns, partial pickups, repeat observations, quantity removal, stale drops, switching modes without losing draft choices, GE policy and confirmation routing, run clearing and reload, draft selection across sources, exclusion rules, grouped GP amounts, import provenance and journal reload. Coverage includes two account keys, two runs, stale and repeated observations, reviewed grants, manual revocations, estimation, ledger bounds, missing prices and sprites, JSON replay and invalid data, goals, dashboard filtering and overlay rendering. Tests use synthetic data and in-memory JSON. They do not prove game behavior or filesystem durability.
 
 The M3 development client initialized and registered the plugin and GE listener. Startup alone does not verify gameplay. Automated UI checks use synthetic data. No game input is automated.
 
@@ -60,6 +60,10 @@ The M3 development client initialized and registered the plugin and GE listener.
 - [ ] Scan completed quests on an active run, exclude one reward, confirm, re-lock another and rescan. Verify Sunspear and Hallowed flail after The Blood Moon Rises.
 - [ ] Observe an existing offer at login, a partial fill, cancellation, collection, reuse and restart. Compare each reported delta with GE history. Confirm actual net proceeds only once.
 - [ ] Verify a reviewed purchase against available GP, check Drop only rejects it and confirm a manual re-lock survives prior reviews.
+
+- [ ] Start a named boss goal. Verify the first [game message](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/events/ChatMessage.html) adds one kill, a multi-stack drop adds one loot event and the overlay agrees. Test a nonmatching source, pause, world hop and session reset.
+- [ ] Check prioritization, progress bars, optional rate and auto-completion. Repeat a completed goal and check its older totals. Confirm the equipment ownership filter distinguishes unknown from absent before the bank is opened.
+- [ ] Confirm the GE review explains exclusions and preserves the dismissal in History. Compare filtered ledger totals to actual confirmed fills.
 
 ## Plugin Hub release checklist
 

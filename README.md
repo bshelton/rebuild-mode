@@ -26,6 +26,20 @@ On Windows use `gradlew.bat`. For sign-in follow [Using Jagex Accounts](https://
 5. **Finances** accepts signed whole GP adjustments with a reason. Review observed GE fills here. Only confirmed transactions affect eligible GP. Estimates include observed NPC loot even if left on the ground. Missing prices are marked unknown. **History** searches every run, newest first.
 6. Use RuneLite's normal Alt-drag controls to move the overlay. Toggle it in the sidebar or enable compact mode in plugin settings. Close the dashboard independently of the game.
 
+## Goals and grinds
+
+1. Choose **Add goal** on an equipment card or from an item's **Rebuild Mode** menu. Open **Goals** to prioritize, start, pause or complete it. Starting a different grind pauses the previous one.
+2. **Edit goal** lets you select an observed NPC, type the exact in-game name or leave it blank to cover all activities. Set an optional KC target or an eligible GP balance target. The progress bar measures that target. Check **Complete when unlocked** to close the goal when permission is granted, including a manual grant. Leave it off to decide when to finish.
+3. The session and since-start rows show observed kills, loot events, estimated value and active time. **Reset session** starts fresh counters for that goal only. Logout and plugin reload also reset session counters. Completed goals keep their totals even if you start another goal for the same item.
+4. **Observed KC** counts distinct increasing in-game kill count messages during the active grind. A message at 1,200 adds one observed kill. Missed kills are never backfilled. If no matching message has arrived, KC shows **Not tracked**. NPC loot events are counted independently and never imply a kill. Activity filtering uses exact names after normalizing case and spacing. Changing the selected activity refilters the observations collected while the goal was active.
+5. Optional drop probability requires a named activity, observed KC and a user-entered denominator. Enter 512 for one chance in 512 per independent kill. Leave this blank for variable rates, multiple rolls or team loot. The displayed percentage describes the chance of at least one drop across observed kills. It does not change the next roll.
+
+Time measures logged-in game ticks while the grind is selected, including idle time, across all activities. The timer checkpoints every 50 ticks and on goal changes. Abrupt shutdown can lose the last interval. The sidebar and expanded overlay show the active goal's session KC. The overlay loot estimate covers the entire session.
+
+## Finding gear
+
+Combine text, unlock status, goal, slot, style and ownership filters on **Equipment**. A positive attack or damage bonus qualifies an item for that style. Hybrid gear can appear in several styles. **Seen** uses the latest inventory, equipment and bank observations. **Absent** requires all three containers to have been observed. **Unknown** covers incomplete evidence. The bank snapshot can become stale until you open it again.
+
 ## M2 gear markers and ownership
 
 Locked gear has a red lock. Unlocked gear keeps its original sprite. A gold border identifies goals in either state. Bank, inventory and equipment markers have independent switches in RuneLite settings.
@@ -55,7 +69,7 @@ The initial [reward mapping](src/main/java/com/rebuildmode/QuestReward.java) cov
 
 ## M3 transaction review
 
-**Finances** shows the slot, direction, new quantity and reported GP for each pending fill. Select a fill and choose **Review** or **Dismiss**. Dismissal leaves the ledger alone. Manual corrections require a reason and remain separate in History.
+**Finances** can filter the ledger by credits, debits, manual entries and GE transactions. The review queue shows the slot, direction, new quantity and reported GP for each pending fill. Select a fill and choose **Review** or **Dismiss**. Dismissal leaves the ledger alone. Manual corrections require a reason and remain separate in History.
 
 - **Sales** require enough remaining confirmed pickups observed by the fill time. Confirm that the entire fill came from eligible loot and enter the collected net proceeds after tax for that fill only. The ledger consumes the oldest matching lots first. Dismiss mixed or prior stock. The client cannot identify individual copies.
 - **Purchases** require PvM rebuild mode and confirmation of collection at the reported cost. Funding debits the whole fill and grants permission in one journal event. The eligible balance at observation caps the budget. Debits reduce every outstanding budget and later income cannot restore it. Open offers do not reserve GP. Review order determines which competing fills qualify. A subsequent manual re-lock prevents an older purchase from granting permission.

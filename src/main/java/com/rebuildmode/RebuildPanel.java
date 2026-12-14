@@ -8,6 +8,7 @@ final class RebuildPanel extends PluginPanel
 {
 	private final JLabel status = new JLabel();
 	private final JLabel grind = new JLabel();
+	private final JLabel kills = new JLabel();
 	private final JLabel gp = new JLabel();
 
 	RebuildPanel(Runnable open, Runnable toggle)
@@ -17,6 +18,7 @@ final class RebuildPanel extends PluginPanel
 		add(launch);
 		add(status);
 		add(grind);
+		add(kills);
 		add(gp);
 		JButton overlay = new JButton("Toggle overlay");
 		overlay.addActionListener(e -> toggle.run());
@@ -28,6 +30,7 @@ final class RebuildPanel extends PluginPanel
 		boolean ready = view != null && view.run > 0;
 		status.setText(ready ? view.progress + " tracked unlocks" : message);
 		grind.setText(ready ? view.current() : "");
+		kills.setText(ready && view.active != null ? "Session KC · " + view.active.getSession().kc() : "");
 		gp.setText(ready ? view.gp + " eligible GP" : "");
 	}
 }

@@ -41,6 +41,7 @@ import javax.swing.JTextField;
 import javax.swing.SwingConstants;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import net.runelite.api.EquipmentInventorySlot;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.util.AsyncBufferedImage;
 import static com.rebuildmode.Rebuild.Kind.*;
@@ -70,6 +71,16 @@ final class Dashboard
 	private final JTextField search = new JTextField(16);
 	private final JTextField findHistory = new JTextField(18);
 	private final JComboBox<String> filter = new JComboBox<>(new String[]{"All tracked", "Unlocked", "Locked", "Goals"});
+	private final JComboBox<String> style = new JComboBox<>(new String[]{"All styles", "Melee", "Ranged", "Magic"});
+	private final JComboBox<String> slot = new JComboBox<>();
+	private final JComboBox<String> owned = new JComboBox<>(new String[]{"Any ownership", "Seen", "Absent", "Unknown"});
+	private final JComboBox<String> moneyFilter = new JComboBox<>(new String[]{"All entries", "Credits", "Debits", "Manual", "Grand Exchange"});
+	private final GoalsPanel goals = new GoalsPanel(() ->
+	{
+		resetFilters();
+		tabs.setSelectedIndex(0);
+		search.requestFocusInWindow();
+	});
 	private final JTextArea history = area();
 	private final FinanceReview transactions = new FinanceReview();
 	private final JTextArea ledger = area();
@@ -107,7 +118,26 @@ final class Dashboard
 		controls.add(filter);
 		controls.add(button("Track another item", this::lookup));
 		JScrollPane equipment = gridScroll(cards);
-		JPanel equipmentPage = page(controls, equipment);
+		JPanel selectors = row();
+		slot.addItem("All slots");
+		for (EquipmentInventorySlot value : EquipmentInventorySlot.values())
+		{
+			if (value != EquipmentInventorySlot.ARMS && value != EquipmentInventorySlot.HAIR && value != EquipmentInventorySlot.JAW)
+			{
+				slot.addItem(GearFilter.label(value));
+			}
+		}
+		slot.addItem("Unknown");
+		style.setToolTipText("Positive attack, strength or damage bonuses. Hybrid items may match several styles.");
+		owned.setToolTipText("Last seen in inventory, equipment or bank. Open your bank to check absent gear.");
+		selectors.add(style);
+		selectors.add(slot);
+		selectors.add(owned);
+		selectors.add(button("Reset filters", this::resetFilters));
+		JPanel filters = new JPanel(new GridLayout(2, 1));
+		filters.add(controls);
+		filters.add(selectors);
+		JPanel equipmentPage = page(filters, equipment);
 		paging.add(previousPage);
 		paging.add(pageLabel);
 		paging.add(nextPage);
@@ -119,11 +149,13 @@ final class Dashboard
 		tabs.addTab("Review", review);
 		JPanel finances = row();
 		finances.add(button("Adjust eligible GP", this::adjust));
-		finances.add(new JLabel("Pending fills do not change your balance."));
+		finances.add(moneyFilter);
+		moneyFilter.addActionListener(e -> refreshHistory());
 		JPanel financeHeader = new JPanel(new BorderLayout(0, 8));
 		financeHeader.add(finances, BorderLayout.NORTH);
 		financeHeader.add(transactions, BorderLayout.CENTER);
 		tabs.addTab("Finances", page(financeHeader, new JScrollPane(ledger)));
+		tabs.addTab("Goals", goals);
 		JPanel audit = row();
 		audit.add(new JLabel("All runs"));
 		audit.add(findHistory);
@@ -138,7 +170,10 @@ final class Dashboard
 				refreshHistory();
 			}
 		});
-		filter.addActionListener(e -> resetPage());
+		for (JComboBox<String> selector : List.of(filter, style, slot, owned))
+		{
+			selector.addActionListener(e -> resetPage());
+		}
 		equipment.getViewport().addComponentListener(new ComponentAdapter()
 		{
 			@Override
@@ -263,9 +298,9 @@ final class Dashboard
 		if (view == null || (previous != null && previous.run != view.run))
 		{
 			closeSetup();
-			search.setText("");
+			resetFilters();
 			findHistory.setText("");
-			filter.setSelectedIndex(0);
+			moneyFilter.setSelectedIndex(0);
 			tabs.setSelectedIndex(0);
 		}
 		if (setupWindow != null && view != null)
@@ -300,8 +335,13 @@ final class Dashboard
 			transactions.updateView(view);
 			tabs.setTitleAt(2, ready && !view.fills.isEmpty() ? "Finances (" + view.fills.size() + ")" : "Finances");
 		}
+		if (!unchanged || !previous.queue.equals(view.queue) || previous.images.size() != view.images.size())
+		{
+			goals.showView(view);
+			tabs.setTitleAt(3, ready ? "Goals (" + view.goals.size() + ")" : "Goals");
+		}
 		boolean sameImages = unchanged && previous.images.size() == view.images.size();
-		if (!sameImages || !previous.possessions.equals(view.possessions))
+		if (!sameImages || !previous.possessions.equals(view.possessions) || previous.equipment.size() != view.equipment.size())
 		{
 			refreshCards();
 		}
@@ -313,6 +353,15 @@ final class Dashboard
 		{
 			tabs.setTitleAt(1, ready ? "Review (" + view.pending.size() + ")" : "Review");
 			review.showView(view);
+		}
+	}
+
+	private void resetFilters()
+	{
+		search.setText("");
+		for (JComboBox<String> selector : List.of(filter, style, slot, owned))
+		{
+			selector.setSelectedIndex(0);
 		}
 	}
 
@@ -342,7 +391,9 @@ final class Dashboard
 			{
 				if ((!view.name(id).toLowerCase(Locale.ROOT).contains(term) && !String.valueOf(id).contains(term))
 					|| (choice == 1 && !view.unlocked(id)) || (choice == 2 && view.unlocked(id))
-					|| (choice == 3 && !view.goals.contains(id)))
+					|| (choice == 3 && !view.goals.contains(id))
+					|| !view.equipment.getOrDefault(id, GearFilter.UNKNOWN).matches((String) slot.getSelectedItem(),
+						style.getSelectedIndex(), owned.getSelectedIndex(), view.possessions, id))
 				{
 					continue;
 				}
@@ -520,13 +571,16 @@ final class Dashboard
 			for (int i = view.history.size() - 1; i >= 0; i--)
 			{
 				Rebuild.Event e = view.history.get(i);
-				if (e.kind == GE_BASELINE && e.id == 0)
+				if ((e.kind == GE_BASELINE && e.id == 0) || e.kind == ACTIVE_TICKS || e.kind == GRIND_LOOT)
 				{
 					continue;
 				}
 				boolean money = e.kind == GE_BUY || e.kind == GE_SELL || e.kind == CREDIT_COINS;
 				String line = "Run " + run + "    " + date(e) + "    " + e.kind + "    "
 					+ (e.kind == CLEAR ? "" : money ? String.format("%+,d GP", e.kind == GE_BUY ? -e.amount : e.amount)
+						: e.kind == BOSS_KC ? "Observed KC " + e.amount
+						: e.kind == GOAL_SETTINGS ? view.name(e.id) + " • Target " + Math.abs(e.amount)
+							+ (e.amount < 0 ? " GP" : " KC") + " • " + e.reference
 						: e.kind == GE_UPDATE || e.kind == GE_BASELINE ? (e.id == 0 ? "" : view.name(e.id) + " • " + e.amount + " GP reported")
 						: e.id == 0 ? e.amount + " GP" : view.name(e.id) + " (#" + e.id + ")" + (e.amount > 0 ? " × " + e.amount : ""))
 					+ "    " + e.note + "\n";
@@ -536,7 +590,13 @@ final class Dashboard
 				}
 				if (run == view.run && (money || e.kind == START || e.kind == ADJUST_GP))
 				{
-					finance.append(line);
+					int mode = moneyFilter.getSelectedIndex();
+					boolean debit = e.kind == GE_BUY || e.amount < 0;
+					if (mode == 0 || (mode == 1 && !debit && e.amount > 0) || (mode == 2 && debit)
+						|| (mode == 3 && e.kind == ADJUST_GP) || (mode == 4 && (e.kind == GE_BUY || e.kind == GE_SELL)))
+					{
+						finance.append(line);
+					}
 				}
 				if (e.kind == START)
 				{
@@ -687,8 +747,8 @@ final class Dashboard
 		{
 			int id = list.getSelectedValue();
 			edit.accept(s -> s.apply(Rebuild.Event.action(TRACK, id, 0, "", matches.get(id))));
+			resetFilters();
 			search.setText(String.valueOf(id));
-			filter.setSelectedIndex(0);
 		}
 	}
 

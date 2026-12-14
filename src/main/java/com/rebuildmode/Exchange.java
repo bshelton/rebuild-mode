@@ -71,18 +71,23 @@ final class Exchange
 		long amount;
 		long observedAt;
 		@lombok.With long budget;
-		@lombok.With boolean ambiguous;
+		@lombok.With String exclusion;
+
+		boolean isAmbiguous()
+		{
+			return !exclusion.isEmpty();
+		}
 	}
 
 	private final Map<Integer, Snapshot> slots = new HashMap<>();
-	private final Map<Integer, Boolean> uncertain = new HashMap<>();
+	private final Map<Integer, String> uncertain = new HashMap<>();
 	final Map<String, Fill> pending = new LinkedHashMap<>();
 
 	void observe(Rebuild state, Snapshot next, int canonical, boolean baseline)
 	{
 		Snapshot old = slots.get(next.slot);
 		if (state.run == 0 || (next.equals(old) && (!baseline || next.state == EMPTY
-			|| Boolean.TRUE.equals(uncertain.get(next.slot)))))
+			|| !uncertain.get(next.slot).isEmpty())))
 		{
 			return;
 		}
@@ -96,9 +101,19 @@ final class Exchange
 		Snapshot next = Snapshot.decode(e);
 		Snapshot old = slots.put(next.slot, next);
 		boolean continued = next.follows(old);
-		boolean ambiguous = e.kind == GE_BASELINE || old == null
-			|| (old.state != EMPTY && (!continued || uncertain.get(next.slot)));
-		uncertain.put(next.slot, ambiguous);
+		String reason = "";
+		if (next.state != EMPTY)
+		{
+			if (e.kind == GE_BASELINE || old == null)
+			{
+				reason = "Offer already present when tracking began or resumed.";
+			}
+			else if (old.state != EMPTY)
+			{
+				reason = continued ? uncertain.get(next.slot) : "Offer changed without a verified empty slot.";
+			}
+		}
+		uncertain.put(next.slot, reason);
 		if (next.state == EMPTY || next.equals(old))
 		{
 			return;
@@ -108,8 +123,15 @@ final class Exchange
 		if (quantity > 0)
 		{
 			String ref = "GE-" + index;
-			pending.put(ref, new Fill(ref, next.slot, e.id, next.buy(), quantity, amount, e.time, balance,
-				ambiguous || amount <= 0 || e.id == ItemID.OSRS_BOND || e.id == ItemID.BOUGHT_OSRS_BOND));
+			if (e.id == ItemID.OSRS_BOND || e.id == ItemID.BOUGHT_OSRS_BOND)
+			{
+				reason = "Bonds are excluded from eligible transactions.";
+			}
+			else if (amount <= 0)
+			{
+				reason = "No positive transaction amount could be verified.";
+			}
+			pending.put(ref, new Fill(ref, next.slot, e.id, next.buy(), quantity, amount, e.time, balance, reason));
 		}
 	}
 
@@ -122,7 +144,7 @@ final class Exchange
 
 	void revoked(int id)
 	{
-		pending.replaceAll((ref, fill) -> fill.buy && fill.id == id ? fill.withAmbiguous(true) : fill);
+		pending.replaceAll((ref, fill) -> fill.buy && fill.id == id ? fill.withExclusion("Manually re-locked after this purchase.") : fill);
 	}
 
 	static long available(Map<String, LootLot> lots, Fill fill)
@@ -157,7 +179,7 @@ final class Exchange
 		}
 		else
 		{
-			require(!fill.ambiguous && e.amount > 0 && e.amount <= fill.amount);
+			require(!fill.isAmbiguous() && e.amount > 0 && e.amount <= fill.amount);
 			if (e.kind == GE_BUY)
 			{
 				require(fill.buy && e.amount == fill.amount && fill.budget >= e.amount

@@ -2,7 +2,9 @@ package com.rebuildmode;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import lombok.Value;
@@ -19,6 +21,7 @@ final class LootSession
 		boolean gear;
 	}
 
+	final Map<Integer, GearFilter> equipment = new HashMap<>();
 	final Possessions possessions = new Possessions();
 	private final Set<String> recent = new HashSet<>();
 	private int tick = -1;
@@ -48,16 +51,25 @@ final class LootSession
 			recent.clear();
 		}
 		sorted.sort(Comparator.comparingInt(Stack::getRaw).thenComparingInt(Stack::getQuantity));
-		StringBuilder key = new StringBuilder(source);
+		String activity = Grinds.normalize(source);
+		if (activity.isEmpty())
+		{
+			return false;
+		}
+		StringBuilder key = new StringBuilder(activity);
 		for (Stack stack : sorted)
 		{
 			key.append('/').append(stack.raw).append('x').append(stack.quantity);
 		}
 		String prefix = time + "/" + tick + "/" + key + "/";
-		if (state.observed(prefix + 0) || !recent.add(key.toString()))
+		// Older journals used the original NPC label in observation references.
+		String original = time + "/" + tick + "/" + source + key.substring(activity.length()) + "/0";
+		if (state.observed(prefix + 0) || state.observed(original) || !recent.add(key.toString()))
 		{
 			return false;
 		}
+		long value = 0;
+		int missing = 0;
 		int index = 0;
 		for (Stack stack : sorted)
 		{
@@ -75,19 +87,32 @@ final class LootSession
 			possessions.candidate(drop, tick);
 			if (stack.price <= 0)
 			{
-				incomplete = true;
+				missing = 1;
 			}
 			else
 			{
 				try
 				{
-					estimate = Math.addExact(estimate, Math.multiplyExact(stack.price, stack.quantity));
+					value = Math.addExact(value, Math.multiplyExact(stack.price, stack.quantity));
 				}
 				catch (ArithmeticException ex)
 				{
-					incomplete = true;
+					missing = 1;
 				}
 			}
+		}
+		if (state.grind != 0)
+		{
+			state.apply(new Rebuild.Event(time, Rebuild.Kind.GRIND_LOOT, state.grind, missing, value, prefix, activity));
+		}
+		incomplete |= missing != 0;
+		try
+		{
+			estimate = Math.addExact(estimate, value);
+		}
+		catch (ArithmeticException ex)
+		{
+			incomplete = true;
 		}
 		return true;
 	}
