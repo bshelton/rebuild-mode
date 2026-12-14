@@ -12,6 +12,7 @@ import static com.rebuildmode.Rebuild.Kind.*;
 
 final class FinanceReview extends JPanel
 {
+	private final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
 	private final JComboBox<String> choices = new JComboBox<>();
 	private final JLabel detail = new JLabel();
 	private final JButton apply = Dashboard.button("Review", this::review);
@@ -21,7 +22,7 @@ final class FinanceReview extends JPanel
 	FinanceReview()
 	{
 		super(new BorderLayout(8, 5));
-		JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+		choices.getAccessibleContext().setAccessibleName("Grand Exchange fills awaiting review");
 		buttons.add(apply);
 		buttons.add(ignore);
 		add(choices, BorderLayout.CENTER);
@@ -32,21 +33,34 @@ final class FinanceReview extends JPanel
 
 	void updateView(View next)
 	{
+		if (next != null && view != null && next.fills.equals(view.fills))
+		{
+			view = next;
+			refresh();
+			return;
+		}
 		Exchange.Fill selected = selected();
 		view = null;
-		choices.removeAllItems();
-		if (next != null)
+		int count = next == null ? 0 : next.fills.size();
+		String[] labels = new String[count];
+		int index = 0;
+		for (int i = 0; i < count; i++)
 		{
-			for (Exchange.Fill fill : next.fills)
+			Exchange.Fill fill = next.fills.get(i);
+			labels[i] = String.format("Slot %d   •   %s   %,d × %s   •   %,d GP   •   %s",
+				fill.getSlot() + 1, fill.isBuy() ? "Buy" : "Sale", fill.getQuantity(),
+				next.name(fill.getId()), fill.getAmount(), fill.getReference());
+			if (selected != null && fill.getReference().equals(selected.getReference()))
 			{
-				choices.addItem(String.format("Slot %d   •   %s   %,d × %s   •   %,d GP reported",
-					fill.getSlot() + 1, fill.isBuy() ? "Buy" : "Sale", fill.getQuantity(),
-					next.name(fill.getId()), fill.getAmount()));
+				index = i;
 			}
-			if (selected != null && next.fills.contains(selected))
-			{
-				choices.setSelectedIndex(next.fills.indexOf(selected));
-			}
+		}
+		choices.setModel(new javax.swing.DefaultComboBoxModel<>(labels));
+		choices.setVisible(count > 0);
+		buttons.setVisible(count > 0);
+		if (count > 0)
+		{
+			choices.setSelectedIndex(index);
 		}
 		view = next;
 		refresh();
@@ -87,6 +101,7 @@ final class FinanceReview extends JPanel
 				Exchange.available(view.lots, fill), fill.getQuantity());
 		}
 		detail.setText(reason == null ? "Confirm collection and attribution before updating eligible GP." : reason);
+		choices.setToolTipText((String) choices.getSelectedItem());
 		apply.setEnabled(reason == null);
 		ignore.setEnabled(fill != null);
 	}

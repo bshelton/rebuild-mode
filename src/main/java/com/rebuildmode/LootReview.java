@@ -32,7 +32,8 @@ final class LootReview extends JPanel
 	private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("MMM d HH:mm:ss")
 		.withZone(ZoneId.systemDefault());
 	private final JComboBox<String> mode = new JComboBox<>(new String[]{"Awaiting review", "Eligible loot"});
-	private final JTextField filter = new JTextField(15);
+	private final JTextField filter = new JTextField(12);
+	private final JLabel hint = new JLabel();
 	private final JPanel rows = new JPanel(new GridLayout(0, 1, 0, 5));
 	private final JLabel count = new JLabel();
 	private final JButton previous = Dashboard.button("Previous", () -> change(-1));
@@ -46,18 +47,19 @@ final class LootReview extends JPanel
 		super(new BorderLayout(0, 8));
 		JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT));
 		controls.add(mode);
-		controls.add(new JLabel("Search"));
+		JLabel label = new JLabel("Search");
+		label.setLabelFor(filter);
+		mode.getAccessibleContext().setAccessibleName("Loot status");
+		controls.add(label);
 		controls.add(filter);
 		controls.add(previous);
 		controls.add(count);
 		controls.add(next);
 		add(controls, BorderLayout.NORTH);
-		JPanel body = new JPanel(new BorderLayout());
-		body.add(rows, BorderLayout.NORTH);
-		scroll = new JScrollPane(body);
+		scroll = Dashboard.gridScroll(rows);
 		scroll.getVerticalScrollBar().setUnitIncrement(32);
 		add(scroll, BorderLayout.CENTER);
-		add(new JLabel("Confirm only your pickups. Inventory matches are suggestions. Credit confirmed coins separately in Eligible loot."), BorderLayout.SOUTH);
+		add(hint, BorderLayout.SOUTH);
 		mode.addActionListener(e -> reset());
 		Dashboard.watch(filter, this::reset);
 	}
@@ -98,6 +100,8 @@ final class LootReview extends JPanel
 			return;
 		}
 		boolean pending = mode.getSelectedIndex() == 0;
+		hint.setText(pending ? "Confirm only what you picked up. Inventory matches are suggestions."
+			: "Credit coins once. Remove quantities you used or lost.");
 		List<Rebuild.Event> drops = new ArrayList<>();
 		if (pending)
 		{
@@ -109,7 +113,10 @@ final class LootReview extends JPanel
 		}
 		Collections.reverse(drops);
 		String term = filter.getText().trim().toLowerCase(Locale.ROOT);
-		drops.removeIf(drop -> !(view.name(drop.id) + " " + drop.note + " " + drop.id).toLowerCase(Locale.ROOT).contains(term));
+		if (!term.isEmpty())
+		{
+			drops.removeIf(drop -> !(view.name(drop.id) + " " + drop.note + " " + drop.id).toLowerCase(Locale.ROOT).contains(term));
+		}
 		int pages = Math.max(1, (drops.size() + PAGE_SIZE - 1) / PAGE_SIZE);
 		page = Math.max(0, Math.min(page, pages - 1));
 		count.setText((page + 1) + " / " + pages);
@@ -157,11 +164,15 @@ final class LootReview extends JPanel
 		String item = snapshot.name(drop.id);
 		LootLot lot = snapshot.lots.get(drop.reference);
 		String quantity = pending ? " × " + drop.amount : "   " + lot.getRemaining() + " of " + lot.getConfirmed() + " eligible";
-		detail.add(RunSetup.label(item + quantity, 14, pending ? Color.WHITE : RunSetup.MINT));
+		JLabel heading = RunSetup.label(item + quantity, 14, pending ? Color.WHITE : RunSetup.MINT);
+		heading.setToolTipText(heading.getText());
+		detail.add(heading);
 		Long match = snapshot.suggestions.get(drop.reference);
 		String evidence = pending ? (match == null ? "Awaiting confirmation" : "Inventory gain +" + match) : "Confirmed pickup";
-		detail.add(RunSetup.label(drop.note + "   ·   " + DATE.format(Instant.ofEpochMilli(drop.time)) + "   ·   " + evidence,
-			12, match == null ? RunSetup.MUTED : RunSetup.GOLD));
+		JLabel source = RunSetup.label(drop.note + "   ·   " + DATE.format(Instant.ofEpochMilli(drop.time)), 12, RunSetup.MUTED);
+		source.setToolTipText(source.getText());
+		detail.add(source);
+		detail.add(RunSetup.label(evidence, 12, match == null ? RunSetup.MUTED : RunSetup.GOLD));
 		row.add(detail, BorderLayout.CENTER);
 		JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT));
 		actions.setOpaque(false);

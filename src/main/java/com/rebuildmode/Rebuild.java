@@ -1,6 +1,7 @@
 package com.rebuildmode;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -53,6 +54,11 @@ final class Rebuild
 	final Map<String, Event> pending = new LinkedHashMap<>();
 	final Set<String> quantityOnly = new LinkedHashSet<>();
 	final Map<String, LootLot> lots = new LinkedHashMap<>();
+	// The client thread publishes immutable collections to Swing and the save queue.
+	// Timer, sprite and inventory changes can reuse the last loot snapshots.
+	private List<Event> savedHistory = List.of();
+	private List<Event> savedPending;
+	private Map<String, LootLot> savedLots;
 	private final Set<String> observations = new LinkedHashSet<>();
 	Grinds grinds = new Grinds();
 	Exchange exchange = new Exchange();
@@ -71,6 +77,33 @@ final class Rebuild
 	{
 		catalog.clear();
 		catalog.addAll(Gear.STARTING_CATALOG);
+	}
+
+	List<Event> historySnapshot()
+	{
+		if (savedHistory.size() != history.size())
+		{
+			savedHistory = List.copyOf(history);
+		}
+		return savedHistory;
+	}
+
+	List<Event> pendingSnapshot()
+	{
+		if (savedPending == null)
+		{
+			savedPending = List.copyOf(pending.values());
+		}
+		return savedPending;
+	}
+
+	Map<String, LootLot> lotSnapshot()
+	{
+		if (savedLots == null)
+		{
+			savedLots = Collections.unmodifiableMap(new LinkedHashMap<>(lots));
+		}
+		return savedLots;
 	}
 
 	long availableGp()
@@ -132,6 +165,28 @@ final class Rebuild
 	void apply(Event e)
 	{
 		applyEvent(e);
+		switch (e.kind)
+		{
+			case START:
+			case CLEAR:
+			case PICKUP:
+				savedLots = null;
+				savedPending = null;
+				break;
+			case LOOT:
+			case PENDING:
+			case REVOKE:
+			case MANUAL_UNLOCK:
+			case CONFIRM_DROP:
+			case DISMISS:
+				savedPending = null;
+				break;
+			case GE_SELL:
+			case CREDIT_COINS:
+			case REMOVE_LOOT:
+				savedLots = null;
+				break;
+		}
 		if ((permissions.get(e.id) == e || e.kind == Kind.GOAL_SETTINGS) && grinds.shouldComplete(this, e.id))
 		{
 			grinds.apply(this, Event.action(Kind.COMPLETE_GOAL, e.id, 0, "", "Unlocked"));

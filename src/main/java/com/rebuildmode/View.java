@@ -64,12 +64,12 @@ final class View
 		equipment = Map.copyOf(session.equipment);
 		goals = Set.copyOf(state.goals);
 		permissions = Map.copyOf(state.permissions);
-		pending = List.copyOf(state.pending.values());
+		pending = state.pendingSnapshot();
 		quantityOnly = Set.copyOf(state.quantityOnly);
-		lots = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(state.lots));
+		lots = state.lotSnapshot();
 		suggestions = session.possessions.suggestions(state);
 		possessions = session.possessions.snapshot();
-		history = List.copyOf(state.history);
+		history = state.historySnapshot();
 	}
 
 	String name(int id)

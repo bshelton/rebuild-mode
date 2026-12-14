@@ -389,6 +389,7 @@ public class RebuildModePlugin extends Plugin
 		final Map<Integer, AsyncBufferedImage> images = new HashMap<>();
 		final Map<Integer, String> names = new HashMap<>();
 		String profile;
+		ProfileStore.PendingSave pendingSave;
 		LoginCheck lastStatus;
 		Rebuild state;
 		LootSession loot;
@@ -420,10 +421,10 @@ public class RebuildModePlugin extends Plugin
 			gearOverlay.view = view;
 			SwingUtilities.invokeLater(() ->
 			{
-				if (active == this)
+				if (active == this && (view == null || overlay.view == view))
 				{
 					panel.update(view, message);
-					dashboard.update(view, message);
+					dashboard.receive(view, message);
 				}
 			});
 		}
@@ -465,6 +466,7 @@ public class RebuildModePlugin extends Plugin
 			lastStatus = check;
 			int token = ++generation;
 			profile = key;
+			pendingSave = new ProfileStore.PendingSave();
 			state = null;
 			names.clear();
 			images.clear();
@@ -511,12 +513,16 @@ public class RebuildModePlugin extends Plugin
 		{
 			int token = generation;
 			String key = profile;
-			List<Rebuild.Event> events = List.copyOf(state.history);
+			ProfileStore.PendingSave queue = pendingSave;
+			if (!queue.offer(state.historySnapshot()))
+			{
+				return;
+			}
 			io = io.handleAsync((unused, error) ->
 			{
 				try
 				{
-					ProfileStore.save(getPluginDirectory(), key, events);
+					ProfileStore.save(getPluginDirectory(), key, queue.claim());
 				}
 				catch (IOException | RuntimeException ex)
 				{
@@ -669,13 +675,33 @@ public class RebuildModePlugin extends Plugin
 			{
 				images.computeIfAbsent(goal.getId(), i -> items.getImage(i));
 			}
-			for (Rebuild.Event drop : state.pending.values())
+			View previous = overlay.view;
+			if (previous == null || previous.pending != state.pendingSnapshot() || previous.lots != state.lotSnapshot())
 			{
-				names.computeIfAbsent(drop.id, i -> items.getItemComposition(i).getMembersName());
-			}
-			for (LootLot lot : state.lots.values())
-			{
-				names.computeIfAbsent(lot.getDrop().id, i -> items.getItemComposition(i).getMembersName());
+				// A pickup moves an already named item between lists. Only new
+				// observations need a lookup after the initial profile load.
+				if (previous == null)
+				{
+					for (Rebuild.Event drop : state.pending.values())
+					{
+						names.computeIfAbsent(drop.id, i -> items.getItemComposition(i).getMembersName());
+					}
+					for (LootLot lot : state.lots.values())
+					{
+						names.computeIfAbsent(lot.getDrop().id, i -> items.getItemComposition(i).getMembersName());
+					}
+				}
+				else
+				{
+					for (int i = previous.history.size(); i < state.history.size(); i++)
+					{
+						Rebuild.Event event = state.history.get(i);
+						if (event.kind == Rebuild.Kind.LOOT || event.kind == Rebuild.Kind.PENDING)
+						{
+							names.computeIfAbsent(event.id, item -> items.getItemComposition(item).getMembersName());
+						}
+					}
+				}
 			}
 			int token = generation;
 			int run = state.run;

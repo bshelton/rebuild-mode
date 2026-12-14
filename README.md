@@ -7,7 +7,7 @@ Track a self-imposed gear rebuild on an existing account. An unlock means permis
 
 ## Try it
 
-Rebuild Mode is awaiting submission to the Plugin Hub. To test it from source, clone this repository and launch the development client. Lumby Labs is independent of Jagex and RuneLite. This plugin stores run data locally and makes no external network requests of its own.
+Rebuild Mode is [under review for the Plugin Hub](https://github.com/runelite/plugin-hub/pull/22399). To test it from source, clone this repository and launch the development client. Lumby Labs is independent of Jagex and RuneLite. This plugin stores run data locally and makes no external network requests of its own.
 
 Run the commands below from the repository root with a JDK that supports the Gradle wrapper. Development used JDK 21 with Java 11 output.
 
@@ -23,7 +23,7 @@ On Windows use `gradlew.bat`. For sign-in follow [Using Jagex Accounts](https://
 2. Click **Start run**. A run is one rebuild attempt with no time limit. Choose a rule and starting eligible GP (default 0). Choose any starting permissions using the steps below. Click **Review run**, then **Start run** to confirm. Starting another run archives the previous history and starts fresh. Your bank and RuneLite loot history stay intact.
 3. Search **Equipment** or use **Track another item**. Name lookup uses RuneLite's priced item list and shows up to 40 results. Use a numeric item ID for other items. Tracking an item leaves it locked. Use the card to add a goal, select a current grind, or confirm a manual unlock or re-lock with an optional note.
 4. **Review** lists observed NPC drops, including supplies and previously unlocked gear. Confirm only the quantity you received. Dismiss missed drops. Switch to **Eligible loot** to inspect remaining quantities.
-5. **Finances** accepts signed whole GP adjustments with a reason. Review observed GE fills here. Only confirmed transactions affect eligible GP. Estimates include observed NPC loot even if left on the ground. Missing prices are marked unknown. **History** searches every run, newest first.
+5. **Finances** accepts signed whole GP adjustments with a reason. Review observed GE fills here. Only confirmed transactions affect eligible GP. Estimates include observed NPC loot even if left on the ground. Missing prices are marked unknown. **History** searches every run, newest first. Use **Older** and **Newer** to browse 100 matches per page.
 6. Use RuneLite's normal Alt-drag controls to move the overlay. Toggle it in the sidebar or enable compact mode in plugin settings. Close the dashboard independently of the game.
 
 ## Goals and grinds

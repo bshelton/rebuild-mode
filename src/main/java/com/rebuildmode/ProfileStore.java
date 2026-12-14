@@ -8,11 +8,29 @@ import java.io.Reader;
 import java.io.Writer;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import net.runelite.client.util.Filepath;
 
 final class ProfileStore
 {
 	private static final int VERSION = 1;
+
+	// Each profile load gets its own queue. Replace an unstarted full snapshot
+	// with the newer one, but never modify a snapshot the writer has claimed.
+	static final class PendingSave
+	{
+		private final AtomicReference<List<Rebuild.Event>> latest = new AtomicReference<>();
+
+		boolean offer(List<Rebuild.Event> events)
+		{
+			return latest.getAndSet(events) == null;
+		}
+
+		List<Rebuild.Event> claim()
+		{
+			return latest.getAndSet(null);
+		}
+	}
 
 	static Rebuild decode(Reader input, String key) throws IOException
 	{
