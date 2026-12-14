@@ -10,11 +10,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.Value;
 
 // Read once off the EDT. The bundled table is sorted by item name and then highest rate first.
 final class DropSources
 {
+	private static DropSources bundled;
+
 	@Value
 	static class Source
 	{
@@ -64,8 +68,20 @@ final class DropSources
 	final Map<Integer, Item> items = new LinkedHashMap<>();
 	String attribution;
 
-	static DropSources load() throws IOException
+	Set<String> monsters(int id)
 	{
+		Item item = items.get(id);
+		return item == null ? Set.of() : item.sources().stream()
+			.map(source -> Grinds.normalize(source.getMonster()))
+			.collect(Collectors.toUnmodifiableSet());
+	}
+
+	static synchronized DropSources load() throws IOException
+	{
+		if (bundled != null)
+		{
+			return bundled;
+		}
 		DropSources data = new DropSources();
 		InputStream input = DropSources.class.getResourceAsStream("drop-sources.tsv");
 		if (input == null)
@@ -94,6 +110,7 @@ final class DropSources
 			}
 			data.items.values().forEach(entry -> entry.rows.trimToSize());
 		}
+		bundled = data;
 		return data;
 	}
 

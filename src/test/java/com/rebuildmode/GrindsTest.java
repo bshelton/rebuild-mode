@@ -27,9 +27,9 @@ public class GrindsTest
 	private LootSession session;
 
 	@Before
-	public void start()
+	public void start() throws Exception
 	{
-		state = new Rebuild();
+		state = new Rebuild(DropSources.load());
 		session = new LootSession();
 		state.start("PvM rebuild", List.of(), 0);
 		action(GOAL, HELM);
@@ -60,21 +60,92 @@ public class GrindsTest
 	}
 
 	@Test
+	public void bloodShardGrindIgnoresGryphonChatAndLootButKeepsLootValue() throws Exception
+	{
+		action(REMOVE_GOAL, HELM);
+		int shard = ItemID.BLOOD_SHARD;
+		action(TRACK, shard);
+		action(GOAL, shard);
+		action(GRIND, shard);
+		List<LootSession.Stack> drops = List.of(new LootSession.Stack(HELM, HELM, 1, 100, true));
+		assertTrue(kc("Shellbane Gryphon", 15));
+		assertTrue(session.receive(state, 1, 100, "Shellbane Gryphon", drops));
+		assertEquals("0 KC", view().grindProgress);
+		assertEquals(100, goal().getTotal().getValue());
+		assertTrue(session.receive(state, 2, 200, " VYREWATCH  Sentinel ", drops));
+		assertEquals("1 KC", view().grindProgress);
+		assertEquals("60.0", ProgressOverlay.killsPerHour(goal(), 100));
+		state.apply(Grinds.settings(shard, "Shellbane Gryphon", 10, 100, false));
+		assertFalse(goal().tracksKc());
+		assertEquals(0, goal().getTotal().getKills());
+		assertEquals("", goal().probability());
+		assertEquals("—", ProgressOverlay.killsPerHour(goal(), 100));
+		state.apply(Grinds.settings(shard, "", 10, 0, false));
+		reload();
+		assertEquals("1 / 10 KC", view().grindProgress);
+		assertEquals("0", view().sessionKc);
+		assertEquals(2, goal().getTotal().getDrops());
+		assertEquals(200, goal().getTotal().getValue());
+	}
+
+	@Test
+	public void missingTableNeverCountsUnrelatedKills()
+	{
+		state = new Rebuild();
+		state.start("PvM rebuild", List.of(), 0);
+		action(GOAL, HELM);
+		action(GRIND, HELM);
+		kc("Shellbane Gryphon", 1);
+		assertEquals("KC unavailable", view().grindProgress);
+		assertEquals(0, goal().getTotal().getKills());
+	}
+
+	@Test
+	public void eligibleBossMessageStillCountsWithoutLoot()
+	{
+		action(GRIND, HELM);
+		assertTrue(kc("Cerberus", 23));
+		assertTrue(kc("Zulrah", 40));
+		assertEquals("1 KC", view().grindProgress);
+		assertEquals("1", view().sessionKc);
+	}
+
+	@Test
+	public void sessionRateIncludesUncheckpointedTicksAndResetsWithSession() throws Exception
+	{
+		action(GRIND, HELM);
+		assertEquals("—", ProgressOverlay.killsPerHour(goal(), 0));
+		assertEquals("0.0", ProgressOverlay.killsPerHour(goal(), 10));
+		state.apply(Grinds.settings(HELM, "Cerberus", 0, 0, false));
+		kc("Cerberus", 3);
+		kc("Cerberus", 4);
+		kc("Vorkath", 1);
+		state.apply(Rebuild.Event.action(ACTIVE_TICKS, HELM, 150, "", ""));
+		assertEquals("60.0", ProgressOverlay.killsPerHour(goal(), 50));
+		action(RESET_GRIND_SESSION, HELM);
+		assertEquals("—", ProgressOverlay.killsPerHour(goal(), 0));
+		kc("Cerberus", 5);
+		assertEquals("150.0", ProgressOverlay.killsPerHour(goal(), 40));
+		reload();
+		assertEquals("0.0", ProgressOverlay.killsPerHour(goal(), 10));
+	}
+
+	@Test
 	public void explicitKillMessagesDoNotImportTotalsOrOfflineGaps() throws Exception
 	{
-		kc("Zulrah", 400);
+		kc("Cerberus", 400);
 		action(GRIND, HELM);
-		assertFalse(kc("Zulrah", 400));
-		assertTrue(state.grinds.message(state, "Your <col=fff000>Zulrah</col> kill count is: 1,200."));
-		assertFalse(kc("ZULRAH", 1200));
-		assertFalse(kc("Zulrah", 1199));
+		assertFalse(kc("Cerberus", 400));
+		assertTrue(state.grinds.message(state, "Your <col=fff000>Cerberus</col> kill count is: 1,200."));
+		assertFalse(kc("CERBERUS", 1200));
+		assertFalse(kc("Cerberus", 1199));
 		assertFalse(state.grinds.message(state, "Your Chambers of Xeric completion count is: 5."));
-		assertFalse(state.grinds.message(state, "Your Zulrah kill count is: 99999999999999999999999."));
+		assertFalse(state.grinds.message(state, "Your Cerberus kill count is: 99999999999999999999999."));
 		assertEquals(1, goal().getSession().getKills());
 		reload();
 		assertEquals(0, goal().getSession().getKills());
-		assertFalse(kc("Zulrah", 1200));
-		assertTrue(kc("Zulrah", 1300));
+		assertFalse(kc("Cerberus", 1200));
+		assertTrue(kc("Cerberus", 1300));
 		assertEquals(2, goal().getTotal().getKills());
 		assertEquals(1, goal().getSession().getKills());
 	}
@@ -83,14 +154,14 @@ public class GrindsTest
 	public void activityAndRateApplyOnlyToMatchingObservations()
 	{
 		action(GRIND, HELM);
-		state.apply(Grinds.settings(HELM, " General  Graardor ", 20, 2, false));
+		state.apply(Grinds.settings(HELM, " Abyssal  Sire ", 20, 2, false));
 		assertTrue(goal().probability().isEmpty());
-		kc("General Graardor", 1);
-		kc("General Graardor", 2);
-		kc("Zulrah", 500);
+		kc("Abyssal Sire", 1);
+		kc("Abyssal Sire", 2);
+		kc("Cerberus", 500);
 		assertEquals("75.00%", goal().probability());
 		assertEquals(2, goal().getTotal().getKills());
-		state.apply(Grinds.settings(HELM, "zulrah", 0, 0, false));
+		state.apply(Grinds.settings(HELM, "cerberus", 0, 0, false));
 		assertEquals(1, goal().getTotal().getKills());
 		state.apply(Grinds.settings(HELM, "", 0, 0, false));
 		assertEquals(3, goal().getTotal().getKills());
@@ -98,23 +169,60 @@ public class GrindsTest
 	}
 
 	@Test
-	public void oneLootEventWithManyStacksNeverCreatesKcOrGp() throws Exception
+	public void oneLootEventWithManyStacksCountsOnceWithoutCreditingGp() throws Exception
 	{
 		action(GRIND, HELM);
-		state.apply(Grinds.settings(HELM, "Zulrah", 0, 0, false));
+		state.apply(Grinds.settings(HELM, "Cerberus", 0, 0, false));
 		List<LootSession.Stack> loot = List.of(new LootSession.Stack(HELM, HELM, 2, 50, true),
 			new LootSession.Stack(BODY, BODY, 1, 0, true));
-		assertTrue(session.receive(state, 1, 100, "Zulrah", loot));
-		assertFalse(session.receive(state, 1, 101, "ZULRAH", loot));
+		assertTrue(session.receive(state, 1, 100, "Cerberus", loot));
+		assertFalse(session.receive(state, 1, 101, "CERBERUS", loot));
 		session.receive(state, 2, 102, "Vorkath", loot);
 		assertEquals(1, goal().getTotal().getDrops());
 		assertEquals("100 + unknown", goal().getTotal().estimate());
-		assertEquals("Not tracked", goal().getTotal().kc());
+		assertEquals("1", goal().getTotal().kc());
 		assertEquals(0, state.balance);
 		reload();
-		assertFalse(session.receive(state, 1, 100, "Zulrah", loot));
+		assertFalse(session.receive(state, 1, 100, "Cerberus", loot));
 		assertEquals(1, goal().getTotal().getDrops());
 		assertEquals(0, goal().getSession().getDrops());
+		assertEquals(1, goal().getTotal().getKills());
+		assertEquals(0, goal().getSession().getKills());
+	}
+
+	@Test
+	public void pairsChatAndLootInEitherOrderWithoutCountingOlderLoot() throws Exception
+	{
+		action(GRIND, HELM);
+		state.apply(new Rebuild.Event(100, GRIND_LOOT, HELM, 0, 10, "legacy", "cerberus"));
+		assertEquals("0 KC", view().grindProgress);
+		assertEquals("0", view().sessionKc);
+		state.apply(new Rebuild.Event(200, BOSS_KC, HELM, HELM, 50, "cerberus", "cerberus"));
+		state.apply(new Rebuild.Event(800, GRIND_LOOT, HELM, 0, 10, "npc/a", "cerberus"));
+		state.apply(new Rebuild.Event(1000, GRIND_LOOT, HELM, 0, 10, "npc/b", "cerberus"));
+		state.apply(new Rebuild.Event(1500, BOSS_KC, HELM, HELM, 51, "cerberus", "cerberus"));
+		assertEquals("2 KC", view().grindProgress);
+		assertEquals("2", view().sessionKc);
+		assertEquals(3, goal().getTotal().getDrops());
+		reload();
+		assertEquals("2 KC", view().grindProgress);
+		assertEquals("0", view().sessionKc);
+	}
+
+	@Test
+	public void separateSourcesAndExpiredObservationsCountIndependently()
+	{
+		action(GRIND, HELM);
+		state.apply(new Rebuild.Event(100, BOSS_KC, HELM, HELM, 1, "cerberus", "cerberus"));
+		state.apply(new Rebuild.Event(200, GRIND_LOOT, HELM, 0, 10, "npc/a", "gargoyle"));
+		state.apply(new Rebuild.Event(6000, GRIND_LOOT, HELM, 0, 10, "npc/b", "cerberus"));
+		assertEquals("3 KC", view().grindProgress);
+		action(PAUSE, HELM);
+		session.receive(state, 1, 6100, "Gargoyle", List.of(new LootSession.Stack(HELM, HELM, 1, 1, true)));
+		action(GRIND, HELM);
+		assertEquals("3 KC", view().grindProgress);
+		state.apply(Grinds.settings(HELM, "Gargoyle", 10, 0, false));
+		assertEquals("1 / 10 KC", view().grindProgress);
 	}
 
 	@Test
@@ -122,14 +230,14 @@ public class GrindsTest
 	{
 		action(GRIND, HELM);
 		state.apply(Rebuild.Event.action(ACTIVE_TICKS, HELM, 50, "", ""));
-		kc("Zulrah", 1);
+		kc("Cerberus", 1);
 		action(PAUSE, HELM);
-		kc("Zulrah", 2);
+		kc("Cerberus", 2);
 		action(GOAL, BODY);
 		action(GRIND, BODY);
-		kc("Zulrah", 3);
+		kc("Cerberus", 3);
 		action(GRIND, HELM);
-		kc("Zulrah", 4);
+		kc("Cerberus", 4);
 		assertEquals(2, goal().getTotal().getKills());
 		assertEquals(50, goal().getSessionTicks());
 		reload();
@@ -165,9 +273,9 @@ public class GrindsTest
 	public void resettingOneSessionAndRepeatingAGoalPreservesCompletedTotals() throws Exception
 	{
 		action(GRIND, HELM);
-		kc("Zulrah", 4);
+		kc("Cerberus", 4);
 		action(RESET_GRIND_SESSION, HELM);
-		kc("Zulrah", 5);
+		kc("Cerberus", 5);
 		assertEquals(1, goal().getSession().getKills());
 		assertEquals(2, goal().getTotal().getKills());
 		action(COMPLETE_GOAL, HELM);
@@ -223,7 +331,7 @@ public class GrindsTest
 			DashboardTest.find(panel, JButton.class).stream().filter(b -> "Start grind".equals(b.getText())).findFirst().get().doClick(0);
 			assertEquals(HELM, state.grind);
 			panel.showView(view());
-			assertTrue(DashboardTest.find(panel, JLabel.class).stream().anyMatch(l -> "Not tracked".equals(l.getText())));
+			assertTrue(DashboardTest.find(panel, JLabel.class).stream().anyMatch(l -> "0".equals(l.getText())));
 			DashboardTest.find(panel, JButton.class).stream().filter(b -> "Pause".equals(b.getText())).findFirst().get().doClick(0);
 			assertEquals(0, state.grind);
 			panel.showView(null);

@@ -1,5 +1,6 @@
 package com.rebuildmode;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -16,6 +17,7 @@ import static com.rebuildmode.Rebuild.require;
 
 final class Grinds
 {
+	static final String NPC_LOOT_PREFIX = "npc/";
 	private static final Pattern KILL = Pattern.compile("^Your (.{1,80}?) kill count is: *([0-9,]+)[.]?$", Pattern.CASE_INSENSITIVE);
 	private static final Pattern COLOR = Pattern.compile("@[^@ ]+@");
 	private static final Pattern NUMBER = Pattern.compile("[0-9]+|[0-9]{1,3}(,[0-9]{3})+");
@@ -48,7 +50,7 @@ final class Grinds
 
 		String kc()
 		{
-			return kills == 0 ? "Not tracked" : String.format("%,d", kills);
+			return String.format("%,d", kills);
 		}
 
 		String estimate()
@@ -74,6 +76,12 @@ final class Grinds
 		Stats total;
 		Stats session;
 		long sessionTicks;
+		Set<String> monsters;
+
+		boolean tracksKc()
+		{
+			return source.isEmpty() ? !monsters.isEmpty() : monsters.contains(source);
+		}
 
 		String probability()
 		{
@@ -97,10 +105,40 @@ final class Grinds
 		}
 	}
 
+	// Chat and loot can arrive in either order. Consume each observation once,
+	// using journal timestamps so replay produces the same count.
+	private static final class KillPairs
+	{
+		private static final long WINDOW_MS = 5_000;
+		private final ArrayDeque<Long> chat = new ArrayDeque<>();
+		private final ArrayDeque<Long> loot = new ArrayDeque<>();
+
+		int observe(long time, boolean fromChat)
+		{
+			expire(chat, time);
+			expire(loot, time);
+			if ((fromChat ? loot : chat).pollFirst() != null)
+			{
+				return 0;
+			}
+			(fromChat ? chat : loot).addLast(time);
+			return 1;
+		}
+
+		private static void expire(ArrayDeque<Long> times, long time)
+		{
+			while (!times.isEmpty() && (time < times.peekFirst() || time - times.peekFirst() > WINDOW_MS))
+			{
+				times.removeFirst();
+			}
+		}
+	}
+
 	private static final class Entry
 	{
 		final int key;
 		final long created;
+		final Set<String> monsters;
 		long started;
 		long ticks;
 		long initialTicks;
@@ -113,17 +151,18 @@ final class Grinds
 		final Map<String, Stats> totals = new HashMap<>();
 		final Map<String, Stats> before = new HashMap<>();
 
-		Entry(int key, long created)
+		Entry(int key, long created, Set<String> monsters)
 		{
 			this.key = key;
 			this.created = created;
+			this.monsters = monsters;
 		}
 
 		Goal snapshot(int id)
 		{
 			Stats all = totals.getOrDefault(source, Stats.ZERO);
 			return new Goal(id, key, created, started, ticks, source, target, rate, auto, completed, closingBalance,
-				all, all.since(before.getOrDefault(source, Stats.ZERO)), ticks - initialTicks);
+				all, all.since(before.getOrDefault(source, Stats.ZERO)), ticks - initialTicks, monsters);
 		}
 
 		void baseline()
@@ -154,6 +193,7 @@ final class Grinds
 	private final List<Goal> completed = new ArrayList<>();
 	private final Map<String, Long> lastCount = new HashMap<>();
 	private final Set<String> lootRefs = new HashSet<>();
+	private final Map<String, KillPairs> pairs = new HashMap<>();
 
 	void newSession()
 	{
@@ -220,10 +260,14 @@ final class Grinds
 		{
 			case GOAL:
 				require(s.goals.add(e.id));
-				entries.put(e.id, new Entry(s.history.size(), e.time));
+				entries.put(e.id, new Entry(s.history.size(), e.time, s.dropSources.monsters(e.id)));
 				break;
 			case GRIND:
 				require(s.goals.contains(e.id));
+				if (s.grind != e.id)
+				{
+					pairs.clear();
+				}
 				s.grind = e.id;
 				if (entry.started == 0)
 				{
@@ -268,18 +312,26 @@ final class Grinds
 			case BOSS_KC:
 				require(s.grind == e.id && !e.reference.isBlank() && e.amount > lastCount.getOrDefault(e.reference, 0L));
 				lastCount.put(e.reference, e.amount);
-				if (entry != null)
+				if (entry != null && entry.monsters.contains(e.reference))
 				{
-					entry.record(e.reference, new Stats(1, 0, 0, 0));
+					int kills = pairs.computeIfAbsent(e.reference, k -> new KillPairs()).observe(e.time, true);
+					entry.record(e.reference, new Stats(kills, 0, 0, 0));
 				}
 				break;
 			case GRIND_LOOT:
 				require(e.id > 0 && s.grind == e.id && e.amount >= 0 && (e.raw == 0 || e.raw == 1) && !e.note.isBlank()
 					&& !e.reference.isBlank() && lootRefs.add(e.reference));
-				entry.record(e.note, new Stats(0, 1, e.amount, e.raw));
+				// Preserve the original chat-only counts of older journals.
+				int kills = e.reference.startsWith(NPC_LOOT_PREFIX) && entry.monsters.contains(e.note)
+					? pairs.computeIfAbsent(e.note, k -> new KillPairs()).observe(e.time, false) : 0;
+				entry.record(e.note, new Stats(kills, 1, e.amount, e.raw));
 				break;
 			case RESET_GRIND_SESSION:
 				require(s.goals.contains(e.id));
+				if (s.grind == e.id)
+				{
+					pairs.clear();
+				}
 				entry.baseline();
 				break;
 			case ACTIVE_TICKS:

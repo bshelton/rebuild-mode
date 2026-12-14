@@ -93,10 +93,10 @@ final class GoalsPanel extends JPanel
 		return String.format("%dh %02dm %02ds", seconds / 3600, seconds / 60 % 60, seconds % 60);
 	}
 
-	private static void stats(JPanel table, String label, Grinds.Stats stats, long ticks)
+	private static void stats(JPanel table, String label, Grinds.Stats stats, long ticks, boolean tracksKc)
 	{
 		table.add(RunSetup.label(label, 13, Color.WHITE));
-		table.add(RunSetup.label(stats.kc(), 13, Color.WHITE));
+		table.add(RunSetup.label(tracksKc ? stats.kc() : "Unavailable", 13, Color.WHITE));
 		table.add(RunSetup.label(String.valueOf(stats.getDrops()), 13, Color.WHITE));
 		table.add(RunSetup.label(stats.estimate(), 13, Color.WHITE));
 		table.add(RunSetup.label(time(ticks), 13, Color.WHITE));
@@ -141,13 +141,13 @@ final class GoalsPanel extends JPanel
 		}
 		if (!g.isCompleted())
 		{
-			stats(table, "Session", g.getSession(), g.getSessionTicks());
+			stats(table, "Session", g.getSession(), g.getSessionTicks(), g.tracksKc());
 		}
-		stats(table, "Since start", g.getTotal(), g.getTicks());
+		stats(table, "Since start", g.getTotal(), g.getTicks(), g.tracksKc());
 		card.add(table, BorderLayout.CENTER);
 		JPanel bottom = new JPanel(new BorderLayout(0, 5));
 		bottom.setOpaque(false);
-		if (g.getTarget() != 0)
+		if (g.getTarget() < 0 || (g.getTarget() > 0 && g.tracksKc()))
 		{
 			long target = Math.abs(g.getTarget());
 			JProgressBar progress = new JProgressBar(0, 1000);
@@ -160,7 +160,11 @@ final class GoalsPanel extends JPanel
 			progress.setForeground(RunSetup.MINT);
 			bottom.add(targetLine, BorderLayout.NORTH);
 		}
-		if (!g.probability().isEmpty())
+		if (!g.tracksKc())
+		{
+			bottom.add(RunSetup.label("KC unavailable for this activity. Check Drop sources.", 12, RunSetup.GOLD), BorderLayout.CENTER);
+		}
+		else if (!g.probability().isEmpty())
 		{
 			bottom.add(RunSetup.label("Chance of at least one drop   " + g.probability()
 				+ "   |   One independent roll per kill at 1 in " + g.getRate(), 12, RunSetup.GOLD), BorderLayout.CENTER);
@@ -204,8 +208,7 @@ final class GoalsPanel extends JPanel
 		JComboBox<String> source = new JComboBox<>();
 		source.setEditable(true);
 		source.addItem("");
-		v.history.stream().skip(g.getKey()).filter(e -> e.kind == LOOT || e.kind == BOSS_KC)
-			.map(e -> Grinds.normalize(e.note)).distinct().sorted().limit(150).forEach(source::addItem);
+		g.getMonsters().stream().sorted().forEach(source::addItem);
 		source.setSelectedItem(g.getSource());
 		JComboBox<String> mode = new JComboBox<>(new String[]{"Item only", "Observed kills", "Eligible GP balance"});
 		mode.setSelectedIndex(g.getTarget() < 0 ? 2 : g.getTarget() > 0 ? 1 : 0);
@@ -213,7 +216,7 @@ final class GoalsPanel extends JPanel
 		JTextField rate = new JTextField(g.getRate() == 0 ? "" : String.valueOf(g.getRate()));
 		JCheckBox auto = new JCheckBox("Complete when unlocked", g.isAuto());
 		Object[] fields = {"NPC or boss name | leave blank for all activities", source,
-			"Match the in-game name. KC requires an explicit kill count message.",
+			"KC counts only listed drop sources. A name also filters loot.",
 			"Progress target", mode, "Target amount", amount, auto,
 			"Optional drop chance | 1 in N, only for one independent roll per kill", rate};
 		while (JOptionPane.showConfirmDialog(this, fields, "Edit " + v.name(g.getId()),

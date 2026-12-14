@@ -17,7 +17,7 @@ public class ProgressOverlayTest
 	}
 
 	@Test
-	public void rendersOnlyWithActiveProgressAndEnabledConfig()
+	public void rendersOnlyWithActiveProgressAndEnabledConfig() throws Exception
 	{
 		Graphics2D graphics = new BufferedImage(240, 80, BufferedImage.TYPE_INT_ARGB).createGraphics();
 		try
@@ -26,7 +26,7 @@ public class ProgressOverlayTest
 			assertNull(overlay.render(graphics));
 			overlay.view = DashboardTest.fixture();
 			assertNull(overlay.render(graphics));
-			Rebuild state = new Rebuild();
+			Rebuild state = new Rebuild(DropSources.load());
 			int id = Gear.STARTING_CATALOG.get(0);
 			state.start("PvM rebuild", List.of(), 250);
 			state.apply(Rebuild.Event.action(GOAL, id, 0, "", ""));
@@ -40,8 +40,8 @@ public class ProgressOverlayTest
 			Object line = overlay.getPanelComponent().getChildren().get(0);
 			overlay.render(graphics);
 			assertSame(line, overlay.getPanelComponent().getChildren().get(0));
-			state.apply(Grinds.settings(id, "Zulrah", 50, 0, false));
-			state.grinds.message(state, "Your Zulrah kill count is: 123.");
+			state.apply(Grinds.settings(id, "Cerberus", 50, 0, false));
+			state.grinds.message(state, "Your Cerberus kill count is: 123.");
 			overlay.view = snapshot(state);
 			assertEquals("1 / 50 KC", overlay.view.grindProgress);
 			overlay.render(graphics);

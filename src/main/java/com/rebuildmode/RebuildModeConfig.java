@@ -29,7 +29,7 @@ public interface RebuildModeConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(keyName = "compact", name = "Compact overlay", description = "Show only the active item and its progress")
+	@ConfigItem(keyName = "compact", name = "Compact overlay", description = "Show the active item, progress and kills per hour")
 	default boolean compact()
 	{
 		return false;

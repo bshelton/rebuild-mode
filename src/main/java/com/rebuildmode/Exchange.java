@@ -108,6 +108,48 @@ final class Exchange
 	private final Map<Integer, Snapshot> slots = new HashMap<>();
 	private final Map<Integer, String> uncertain = new HashMap<>();
 	final Map<String, Fill> pending = new LinkedHashMap<>();
+	// Session-only evidence. Replay applies the resulting GE_SELL, never the
+	// live collection logic. A sale must fill in one step in a known slot.
+	private final Map<Integer, Fill> sales = new HashMap<>();
+	private final Map<Integer, Long> payouts = new HashMap<>();
+
+	void payout(int slot, long coins)
+	{
+		Fill sale = sales.get(slot);
+		if (sale != null && coins > 0 && coins <= sale.amount)
+		{
+			payouts.merge(slot, coins, (previous, current) -> previous.equals(current) ? previous : 0L);
+		}
+	}
+
+	private void trackSale(Rebuild state, Snapshot old, Snapshot next, Fill fill, boolean baseline)
+	{
+		int slot = next.slot;
+		if (!baseline && next.state == SOLD && next.follows(old)
+			&& next.filled == old.filled && next.amount == old.amount)
+		{
+			return;
+		}
+		Fill sale = sales.remove(slot);
+		Long coins = payouts.remove(slot);
+		if (baseline)
+		{
+			return;
+		}
+		if (next.state == EMPTY && sale != null && old.state == SOLD && coins != null && coins > 0
+			&& pending.containsKey(sale.reference) && available(state.lots, sale) >= sale.quantity
+			&& state.balance <= Long.MAX_VALUE - coins)
+		{
+			state.apply(Rebuild.Event.action(GE_SELL, sale.id, coins, sale.reference,
+				"Collected GE sale | Slot " + (slot + 1) + " | " + sale.quantity + " × item #" + sale.id));
+		}
+		if (fill != null && !fill.buy && !fill.isAmbiguous() && fill.id != ItemID.COINS
+			&& (next.state == SELLING || next.state == SOLD) && fill.quantity == next.total
+			&& available(state.lots, fill) >= fill.quantity)
+		{
+			sales.put(slot, fill);
+		}
+	}
 
 	long reserved()
 	{
@@ -169,6 +211,7 @@ final class Exchange
 		state.apply(new Rebuild.Event(System.currentTimeMillis(), baseline ? GE_BASELINE : GE_UPDATE,
 			canonical, next.id, next.amount, next.key(), note));
 		Fill fill = pending.get(ref);
+		trackSale(state, old, next, fill, baseline);
 		if (funded && fill != null && !fill.isAmbiguous() && fill.amount <= state.availableGp())
 		{
 			state.apply(Rebuild.Event.action(GE_BUY, canonical, fill.amount, ref,

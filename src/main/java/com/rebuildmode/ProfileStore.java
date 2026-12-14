@@ -9,11 +9,27 @@ import java.io.Writer;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.util.Filepath;
 
+@Slf4j
 final class ProfileStore
 {
 	private static final int VERSION = 1;
+
+	private static Rebuild newState()
+	{
+		try
+		{
+			return new Rebuild(DropSources.load());
+		}
+		catch (IOException | RuntimeException ex)
+		{
+			// A missing drop table should disable KC, not access to the journal.
+			log.debug("Unable to load drop sources for grind KC", ex);
+			return new Rebuild();
+		}
+	}
 
 	// Each profile load gets its own queue. Replace an unstarted full snapshot
 	// with the newer one, but never modify a snapshot the writer has claimed.
@@ -40,7 +56,7 @@ final class ProfileStore
 		Rebuild.require(in.nextName().equals("profile") && in.nextString().equals(key));
 		Rebuild.require(in.nextName().equals("events"));
 		in.beginArray();
-		Rebuild state = new Rebuild();
+		Rebuild state = newState();
 		while (in.hasNext())
 		{
 			in.beginArray();
@@ -73,11 +89,17 @@ final class ProfileStore
 		if (!file.exists())
 		{
 			Rebuild.require(!dir.joinSegment(key + ".bak").exists());
-			return new Rebuild();
+			return newState();
 		}
 		try (Reader in = file.openBufferedReader())
 		{
-			return decode(in, key);
+			Rebuild local = decode(in, key);
+			Filepath original = dir.joinSegment(key + ".before-sync");
+			if (!original.exists())
+			{
+				file.copyTo(original);
+			}
+			return local;
 		}
 	}
 

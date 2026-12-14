@@ -103,7 +103,8 @@ final class LootSession
 		}
 		if (state.grind != 0)
 		{
-			state.apply(new Rebuild.Event(time, Rebuild.Kind.GRIND_LOOT, state.grind, missing, value, prefix, activity));
+			state.apply(new Rebuild.Event(time, Rebuild.Kind.GRIND_LOOT, state.grind, missing, value,
+				Grinds.NPC_LOOT_PREFIX + prefix, activity));
 		}
 		incomplete |= missing != 0;
 		try

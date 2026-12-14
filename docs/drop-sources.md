@@ -19,4 +19,4 @@ python3 tools/drop_sources.py /path/to/npc-drops.json
 ./gradlew clean build
 ```
 
-When updating the snapshot, verify the license and source revision, spot-check the tables against the Wiki and update these counts. The dashboard loads the packaged resource on first use in a background worker. Its Wiki button opens an external browser only when clicked.
+When updating the snapshot, verify the license and source revision, spot-check the tables against the Wiki and update these counts. The dashboard and grind KC tracker share the packaged resource, loaded once on a background worker. Its Wiki button opens an external browser only when clicked.

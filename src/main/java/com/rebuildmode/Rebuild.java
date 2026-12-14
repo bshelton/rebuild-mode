@@ -48,6 +48,7 @@ final class Rebuild
 	}
 
 	final EventJournal history = new EventJournal();
+	final DropSources dropSources;
 	final Set<Integer> catalog = new LinkedHashSet<>();
 	final Set<Integer> goals = new LinkedHashSet<>();
 	final Map<Integer, Event> permissions = new HashMap<>();
@@ -69,6 +70,12 @@ final class Rebuild
 
 	Rebuild()
 	{
+		this(new DropSources());
+	}
+
+	Rebuild(DropSources dropSources)
+	{
+		this.dropSources = dropSources;
 		resetCatalog();
 	}
 

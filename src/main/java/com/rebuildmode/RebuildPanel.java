@@ -10,6 +10,8 @@ final class RebuildPanel extends PluginPanel
 	private final JLabel grind = new JLabel();
 	private final JLabel kills = new JLabel();
 	private final JLabel gp = new JLabel();
+	private final JLabel sales = new JLabel();
+	private final JLabel sync = new JLabel();
 
 	RebuildPanel(Runnable open, Runnable toggle)
 	{
@@ -20,10 +22,17 @@ final class RebuildPanel extends PluginPanel
 		add(grind);
 		add(kills);
 		add(gp);
+		add(sales);
+		add(sync);
 		JButton overlay = new JButton("Toggle grind overlay");
 		overlay.setToolTipText("Start a grind in Goals to see its progress in game.");
 		overlay.addActionListener(e -> toggle.run());
 		add(overlay);
+	}
+
+	void syncWarning(String message)
+	{
+		sync.setText(message == null ? "" : "<html><body width='140'>" + message + "</body></html>");
 	}
 
 	void update(View view, String message)
@@ -31,7 +40,9 @@ final class RebuildPanel extends PluginPanel
 		boolean ready = view != null && view.run > 0;
 		status.setText(ready ? view.progress + " tracked unlocks" : message);
 		grind.setText(ready ? view.current() : "");
-		kills.setText(ready && view.active != null ? "Session KC · " + view.active.getSession().kc() : "");
+		kills.setText(ready && view.active != null ? "KC " + view.totalKc + " · Session " + view.sessionKc : "");
 		gp.setText(ready ? view.gp + " eligible GP" : "");
+		long pending = ready ? view.fills.stream().filter(fill -> !fill.isBuy()).count() : 0;
+		sales.setText(pending == 0 ? "" : "Finances · " + pending + (pending == 1 ? " sale" : " sales") + " to review");
 	}
 }

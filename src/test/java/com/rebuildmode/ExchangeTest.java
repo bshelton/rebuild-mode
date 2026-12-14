@@ -69,6 +69,79 @@ public class ExchangeTest
 	}
 
 	@Test
+	public void creditsObservedCoinsOnceWhenSaleClears() throws Exception
+	{
+		start(100);
+		pickup(ITEM, 10, "drop");
+		update(0, SELLING, 0, 0, false);
+		update(0, SELLING, 10, 20339, false);
+		state.exchange.payout(0, 19933);
+		update(0, SOLD, 10, 20339, false);
+		assertEquals(100, state.balance);
+		update(0, EMPTY, 0, 0, false);
+		assertEquals(20033, state.balance);
+		assertEquals(0, state.lots.get("drop").getRemaining());
+		assertTrue(state.exchange.pending.isEmpty());
+		update(0, EMPTY, 0, 0, false);
+		reload();
+		assertEquals(20033, state.balance);
+		assertTrue(state.exchange.pending.isEmpty());
+	}
+
+	@Test
+	public void unverifiedOrMixedSalesRemainForReview()
+	{
+		start(0);
+		pickup(ITEM, 10, "drop");
+		update(0, SOLD, 10, 20000, false);
+		state.exchange.payout(1, 19600);
+		state.exchange.payout(0, 20001);
+		update(0, EMPTY, 0, 0, false);
+		assertEquals(0, state.balance);
+		review(GE_SELL, 19600);
+		pickup(ITEM, 9, "short");
+		update(0, SOLD, 10, 20000, false);
+		state.exchange.payout(0, 19600);
+		update(0, EMPTY, 0, 0, false);
+		assertEquals(19600, state.balance);
+		assertEquals(9, state.lots.get("short").getRemaining());
+		assertEquals(1, state.exchange.pending.size());
+	}
+
+	@Test
+	public void conflictingAmountsAndSplitFillsRequireReview()
+	{
+		start(0);
+		pickup(ITEM, 20, "drop");
+		update(0, SOLD, 10, 20000, false);
+		state.exchange.payout(0, 19500);
+		state.exchange.payout(0, 19600);
+		update(0, EMPTY, 0, 0, false);
+		update(0, SELLING, 5, 10000, false);
+		update(0, SOLD, 10, 20000, false);
+		state.exchange.payout(0, 19600);
+		update(0, EMPTY, 0, 0, false);
+		assertEquals(0, state.balance);
+		assertEquals(3, state.exchange.pending.size());
+		assertEquals(20, state.lots.get("drop").getRemaining());
+	}
+
+	@Test
+	public void replayCannotAutoCreditAnOldSaleOrReuseSlotEvidence() throws Exception
+	{
+		start(0);
+		pickup(ITEM, 20, "drop");
+		update(0, SOLD, 10, 20000, false);
+		state.exchange.payout(0, 19600);
+		reload();
+		update(0, EMPTY, 0, 0, true);
+		update(0, SOLD, 10, 20000, false);
+		update(0, EMPTY, 0, 0, false);
+		assertEquals(0, state.balance);
+		assertEquals(2, state.exchange.pending.size());
+	}
+
+	@Test
 	public void partialSaleCancellationAndReuse() throws Exception
 	{
 		start(0);
