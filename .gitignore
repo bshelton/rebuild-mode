@@ -8,3 +8,8 @@ nbactions.xml
 nb-configuration.xml
 nbproject/
 *.class
+.DS_Store
+.env
+.env.*
+*.log
+*.bak

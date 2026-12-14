@@ -1,0 +1,61 @@
+package com.rebuildmode;
+
+import net.runelite.client.config.Config;
+import net.runelite.client.config.ConfigGroup;
+import net.runelite.client.config.ConfigItem;
+
+@ConfigGroup(RebuildModeConfig.GROUP)
+public interface RebuildModeConfig extends Config
+{
+	String GROUP = "rebuild-mode";
+
+	@ConfigItem(keyName = "overlay", name = "Progress overlay", description = "Show unlocked gear count in game")
+	default boolean overlay()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "compact", name = "Compact overlay", description = "Hide GP and session estimates")
+	default boolean compact()
+	{
+		return false;
+	}
+
+	@ConfigItem(keyName = "geRestriction", name = "GE buy restriction",
+		description = "Block buy confirmations during a run. Gear includes wearable items outside the dashboard, excluding the ammo slot.")
+	default GeRestriction geRestriction()
+	{
+		return GeRestriction.GEAR;
+	}
+
+	@ConfigItem(keyName = "bankMarks", name = "Bank gear markers", description = "Show permission icons and goal borders in your bank")
+	default boolean bankMarks()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "inventoryMarks", name = "Inventory gear markers", description = "Mark gear in your inventory")
+	default boolean inventoryMarks()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "equipmentMarks", name = "Equipment gear markers", description = "Mark worn gear in the equipment tab")
+	default boolean equipmentMarks()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "warnLocked", name = "Warn on locked equipment", description = "Show a local game message when you equip locked gear")
+	default boolean warnLocked()
+	{
+		return true;
+	}
+
+	@ConfigItem(keyName = "blockLocked", name = "Block locked gear",
+		description = "Stop Wear, Wield and Equip clicks on locked gear during a run. You can still withdraw and deposit items.")
+	default boolean blockLocked()
+	{
+		return false;
+	}
+}

@@ -1,0 +1,705 @@
+package com.rebuildmode;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.GraphicsEnvironment;
+import java.awt.Font;
+import java.awt.GridLayout;
+import java.awt.Rectangle;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.ArrayList;
+
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Consumer;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.DefaultListCellRenderer;
+import javax.swing.ImageIcon;
+import javax.swing.JList;
+import javax.swing.ListSelectionModel;
+import javax.swing.JDialog;
+import javax.swing.JComboBox;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTabbedPane;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.SwingConstants;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.util.AsyncBufferedImage;
+import static com.rebuildmode.Rebuild.Kind.*;
+
+final class Dashboard
+{
+	private static final Color GOLD = new Color(240, 192, 105);
+	private static final Color GREEN = new Color(115, 214, 165);
+	private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+		.withZone(ZoneId.systemDefault());
+	private final ConfigManager configs;
+	private JFrame frame;
+	private final JPanel root = new JPanel(new BorderLayout(0, 14));
+	private final JLabel title = new JLabel();
+	private final JLabel stats = new JLabel();
+	private final JButton clear = button("Clear run", this::clearRun);
+	private final JButton start = button("Start run", this::setup);
+	private final JTabbedPane tabs = new JTabbedPane();
+	private final JPanel cards = new JPanel();
+	private static final int PAGE_SIZE = 24;
+	private int pageIndex;
+	private final JPanel paging = row();
+	private final JLabel pageLabel = new JLabel();
+	private final JButton previousPage = button("Previous", () -> changePage(-1));
+	private final JButton nextPage = button("Next", () -> changePage(1));
+	private final LootReview review = new LootReview();
+	private final JTextField search = new JTextField(16);
+	private final JTextField findHistory = new JTextField(18);
+	private final JComboBox<String> filter = new JComboBox<>(new String[]{"All tracked", "Unlocked", "Locked", "Goals"});
+	private final JTextArea history = area();
+	private final FinanceReview transactions = new FinanceReview();
+	private final JTextArea ledger = area();
+	private View view;
+
+	Dashboard(ConfigManager configs)
+	{
+		this(configs, ignored -> {});
+	}
+
+	Dashboard(ConfigManager configs, Consumer<View> scan)
+	{
+		this.configs = configs;
+		root.setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
+		JPanel header = new JPanel(new BorderLayout(0, 12));
+		title.setFont(title.getFont().deriveFont(Font.BOLD, 18f));
+		title.setForeground(GOLD);
+		header.add(title, BorderLayout.CENTER);
+		JPanel runActions = row();
+		JButton quests = button("Scan quest rewards", () ->
+		{
+			if (view != null && view.run > 0)
+			{
+				scan.accept(view);
+			}
+		});
+		runActions.add(clear);
+		runActions.add(start);
+		header.add(runActions, BorderLayout.EAST);
+		header.add(stats, BorderLayout.SOUTH);
+		root.add(header, BorderLayout.NORTH);
+		JPanel controls = row();
+		controls.add(new JLabel("Search"));
+		controls.add(search);
+		controls.add(filter);
+		controls.add(button("Track another item", this::lookup));
+		JScrollPane equipment = gridScroll(cards);
+		JPanel equipmentPage = page(controls, equipment);
+		paging.add(previousPage);
+		paging.add(pageLabel);
+		paging.add(nextPage);
+		JPanel footer = new JPanel(new BorderLayout());
+		footer.add(quests, BorderLayout.WEST);
+		footer.add(paging, BorderLayout.CENTER);
+		equipmentPage.add(footer, BorderLayout.SOUTH);
+		tabs.addTab("Equipment", equipmentPage);
+		tabs.addTab("Review", review);
+		JPanel finances = row();
+		finances.add(button("Adjust eligible GP", this::adjust));
+		finances.add(new JLabel("Pending fills do not change your balance."));
+		JPanel financeHeader = new JPanel(new BorderLayout(0, 8));
+		financeHeader.add(finances, BorderLayout.NORTH);
+		financeHeader.add(transactions, BorderLayout.CENTER);
+		tabs.addTab("Finances", page(financeHeader, new JScrollPane(ledger)));
+		JPanel audit = row();
+		audit.add(new JLabel("All runs"));
+		audit.add(findHistory);
+		tabs.addTab("History", page(audit, new JScrollPane(history)));
+		root.add(tabs, BorderLayout.CENTER);
+		watch(search, this::resetPage);
+		watch(findHistory, this::refreshHistory);
+		tabs.addChangeListener(e ->
+		{
+			if (tabs.getSelectedIndex() >= 2)
+			{
+				refreshHistory();
+			}
+		});
+		filter.addActionListener(e -> resetPage());
+		equipment.getViewport().addComponentListener(new ComponentAdapter()
+		{
+			@Override
+			public void componentResized(ComponentEvent event)
+			{
+				int columns = Math.max(1, equipment.getViewport().getWidth() / 210);
+				if (!(cards.getLayout() instanceof GridLayout) || ((GridLayout) cards.getLayout()).getColumns() != columns)
+				{
+					cards.setLayout(new GridLayout(0, columns, 10, 10));
+					cards.revalidate();
+				}
+			}
+		});
+		cards.setLayout(new GridLayout(0, 4, 10, 10));
+	}
+
+	private static JPanel row()
+	{
+		return new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 6));
+	}
+
+	private static JTextArea area()
+	{
+		JTextArea text = new JTextArea();
+		text.setEditable(false);
+		text.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+		return text;
+	}
+
+	private static JScrollPane gridScroll(JPanel grid)
+	{
+		JPanel body = new JPanel(new BorderLayout());
+		body.add(grid, BorderLayout.NORTH);
+		JScrollPane scroll = new JScrollPane(body, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+			JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+		scroll.getVerticalScrollBar().setUnitIncrement(24);
+		return scroll;
+	}
+
+	private static JPanel page(JPanel controls, JScrollPane body)
+	{
+		JPanel panel = new JPanel(new BorderLayout());
+		panel.add(controls, BorderLayout.NORTH);
+		panel.add(body, BorderLayout.CENTER);
+		return panel;
+	}
+
+	static void watch(JTextField field, Runnable refresh)
+	{
+		field.getDocument().addDocumentListener(new DocumentListener()
+		{
+			public void insertUpdate(DocumentEvent e) { refresh.run(); }
+			public void removeUpdate(DocumentEvent e) { refresh.run(); }
+			public void changedUpdate(DocumentEvent e) { refresh.run(); }
+		});
+	}
+
+	static JButton button(String label, Runnable action)
+	{
+		JButton button = new JButton(label);
+		button.addActionListener(e -> action.run());
+		return button;
+	}
+
+	JPanel content()
+	{
+		return root;
+	}
+
+	void open()
+	{
+		if (frame == null)
+		{
+			frame = new JFrame("Rebuild Mode");
+			frame.setDefaultCloseOperation(JFrame.HIDE_ON_CLOSE);
+			frame.setMinimumSize(new Dimension(760, 470));
+			frame.setSize(1000, 740);
+			frame.setLocationByPlatform(true);
+			Rectangle saved = configs.getConfiguration(RebuildModeConfig.GROUP, "bounds", Rectangle.class);
+			if (saved != null && Arrays.stream(GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices())
+				.anyMatch(device -> device.getDefaultConfiguration().getBounds().contains(saved.x + 40, saved.y + 15)))
+			{
+				frame.setBounds(saved);
+			}
+			frame.setContentPane(root);
+			frame.addComponentListener(new ComponentAdapter()
+			{
+				@Override
+				public void componentHidden(ComponentEvent event)
+				{
+					saveBounds();
+				}
+			});
+		}
+		frame.setVisible(true);
+		frame.toFront();
+	}
+
+	private void saveBounds()
+	{
+		if (frame != null && frame.getExtendedState() == JFrame.NORMAL)
+		{
+			configs.setConfiguration(RebuildModeConfig.GROUP, "bounds", frame.getBounds());
+		}
+	}
+
+	void dispose()
+	{
+		closeSetup();
+		if (frame != null)
+		{
+			saveBounds();
+			frame.dispose();
+			frame = null;
+		}
+	}
+
+	void update(View next, String message)
+	{
+		View previous = view;
+		view = next;
+		if (view == null || (previous != null && previous.run != view.run))
+		{
+			closeSetup();
+			search.setText("");
+			findHistory.setText("");
+			filter.setSelectedIndex(0);
+			tabs.setSelectedIndex(0);
+		}
+		if (setupWindow != null && view != null)
+		{
+			((RunSetup) setupWindow.getContentPane()).updateImages(view);
+		}
+		boolean ready = view != null && view.run > 0;
+		title.setText("Rebuild Mode   /   " + (view == null ? message : view.player
+			+ (ready ? "   /   Run " + view.run + "   /   " + view.rule : "")));
+		start.setVisible(view != null);
+		start.setText(ready ? "New run" : "Start run");
+		clear.setVisible(ready);
+		boolean archived = !ready && view != null && view.runCount > 0;
+		tabs.setVisible(ready || archived);
+		for (int i = 0; i < tabs.getTabCount() - 1; i++)
+		{
+			tabs.setEnabledAt(i, ready);
+		}
+		if (archived)
+		{
+			tabs.setTitleAt(1, "Review");
+			tabs.setSelectedIndex(tabs.getTabCount() - 1);
+		}
+		stats.setText(ready ? view.progress + " tracked unlocks      •      " + view.gp + " eligible GP      •      "
+			+ view.loot + " session loot est.      •      " + view.current()
+			: view == null ? "" : "Choose starting GP and unlocks from your bank, inventory, equipment or Collection Log.");
+		boolean unchanged = ready && previous != null && !view.history.isEmpty()
+			&& previous.history.size() == view.history.size()
+			&& previous.history.get(view.history.size() - 1) == view.history.get(view.history.size() - 1);
+		if (!unchanged)
+		{
+			transactions.updateView(view);
+			tabs.setTitleAt(2, ready && !view.fills.isEmpty() ? "Finances (" + view.fills.size() + ")" : "Finances");
+		}
+		boolean sameImages = unchanged && previous.images.size() == view.images.size();
+		if (!sameImages || !previous.possessions.equals(view.possessions))
+		{
+			refreshCards();
+		}
+		if (!unchanged && (view == null || tabs.getSelectedIndex() >= 2))
+		{
+			refreshHistory();
+		}
+		if (!sameImages || !previous.suggestions.equals(view.suggestions))
+		{
+			tabs.setTitleAt(1, ready ? "Review (" + view.pending.size() + ")" : "Review");
+			review.showView(view);
+		}
+	}
+
+	private void resetPage()
+	{
+		pageIndex = 0;
+		refreshCards();
+	}
+
+	private void changePage(int delta)
+	{
+		pageIndex += delta;
+		refreshCards();
+		cards.scrollRectToVisible(new Rectangle(0, 0, 1, 1));
+	}
+
+	private void refreshCards()
+	{
+		cards.removeAll();
+		paging.setVisible(false);
+		if (view != null && view.run > 0)
+		{
+			List<Integer> matches = new ArrayList<>();
+			int choice = filter.getSelectedIndex();
+			String term = search.getText().trim().toLowerCase(Locale.ROOT);
+			for (int id : view.catalog)
+			{
+				if ((!view.name(id).toLowerCase(Locale.ROOT).contains(term) && !String.valueOf(id).contains(term))
+					|| (choice == 1 && !view.unlocked(id)) || (choice == 2 && view.unlocked(id))
+					|| (choice == 3 && !view.goals.contains(id)))
+				{
+					continue;
+				}
+				matches.add(id);
+			}
+			int pages = Math.max(1, (matches.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+			pageIndex = Math.min(pageIndex, pages - 1);
+			paging.setVisible(pages > 1);
+			pageLabel.setText("Page " + (pageIndex + 1) + " of " + pages);
+			previousPage.setEnabled(pageIndex > 0);
+			nextPage.setEnabled(pageIndex + 1 < pages);
+			int from = pageIndex * PAGE_SIZE;
+			List<Integer> visible = matches.subList(from, Math.min(matches.size(), from + PAGE_SIZE));
+			for (int id : visible)
+			{
+				cards.add(card(view, id));
+			}
+			List<Integer> missing = new ArrayList<>();
+			for (int id : visible)
+			{
+				if (!view.images.containsKey(id))
+				{
+					missing.add(id);
+				}
+			}
+			if (!missing.isEmpty())
+			{
+				view.loadImages.accept(missing);
+			}
+			if (cards.getComponentCount() == 0)
+			{
+				cards.add(new JLabel("No matching gear."));
+			}
+		}
+		cards.revalidate();
+		cards.repaint();
+	}
+
+	private JPanel card(View v, int id)
+	{
+		JPanel card = new JPanel(new BorderLayout(0, 8));
+		card.setBackground(new Color(40, 43, 49));
+		card.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+		JLabel sprite = new JLabel("", SwingConstants.CENTER);
+		AsyncBufferedImage image = v.images.get(id);
+		if (image == null)
+		{
+			sprite.setText("Image unavailable");
+		}
+		else
+		{
+			image.addTo(sprite);
+		}
+		card.add(sprite, BorderLayout.NORTH);
+		JPanel text = new JPanel(new GridLayout(0, 1, 0, 4));
+		text.setOpaque(false);
+		JLabel name = new JLabel(v.name(id), SwingConstants.CENTER);
+		name.setForeground(v.goals.contains(id) ? GOLD : Color.WHITE);
+		name.setToolTipText(v.name(id) + " (#" + id + ")");
+		text.add(name);
+		boolean allowed = v.unlocked(id);
+		Rebuild.Event event = v.permissions.get(id);
+		String status = "";
+		if (allowed)
+		{
+			switch (event.kind)
+			{
+				case BANK_IMPORT: status = event.note; break;
+				case COLLECTION_LOG_IMPORT: status = "Collection log"; break;
+				case QUEST_REWARD: status = event.note; break;
+				case GE_BUY: status = "Funded purchase"; break;
+				case STARTER: status = "Starter"; break;
+				case PICKUP:
+				case CONFIRM_DROP: status = "Reviewed drop"; break;
+				default: status = "Manual";
+			}
+		}
+		JLabel state = new JLabel(allowed ? "Unlocked · " + status : event == null ? "Locked" : "Locked · Revoked", SwingConstants.CENTER);
+		state.setForeground(allowed ? GREEN : Color.LIGHT_GRAY);
+		text.add(state);
+		JLabel owned = RunSetup.label(v.possessions.describe(id), 11, RunSetup.MUTED);
+		owned.setHorizontalAlignment(SwingConstants.CENTER);
+		owned.setToolTipText("Last observed quantities this session. ? means unseen. Bank counts may be stale.");
+		text.add(owned);
+		card.add(text, BorderLayout.CENTER);
+		JPanel actions = new JPanel(new GridLayout(0, 1, 0, 4));
+		actions.setOpaque(false);
+		for (ItemAction action : ItemAction.options(v, id))
+		{
+			actions.add(button(action.label, () -> itemAction(v, id, v.name(id), action)));
+		}
+		card.add(actions, BorderLayout.SOUTH);
+		return card;
+	}
+
+	void questPreview(View source, List<QuestReward> rewards, Map<Integer, String> labels,
+		Map<Integer, AsyncBufferedImage> sprites)
+	{
+		if (view == null || view.run != source.run || !source.player.equals(view.player) || frame == null || !frame.isShowing())
+		{
+			return;
+		}
+		if (rewards.isEmpty())
+		{
+			JOptionPane.showMessageDialog(frame, "No new rewards from the " + QuestReward.REWARDS.size()
+				+ " supported quests. Manual re-locks are preserved.");
+			return;
+		}
+		JPanel rows = new JPanel(new GridLayout(0, 1, 0, 4));
+		List<JCheckBox> choices = new ArrayList<>();
+		for (QuestReward reward : rewards)
+		{
+			JPanel row = row();
+			JCheckBox selected = new JCheckBox();
+			selected.setSelected(true);
+			selected.getAccessibleContext().setAccessibleName(labels.get(reward.id));
+			choices.add(selected);
+			row.add(selected);
+			JLabel sprite = new JLabel();
+			sprite.setPreferredSize(new Dimension(36, 32));
+			sprites.get(reward.id).addTo(sprite);
+			row.add(sprite);
+			row.add(new JLabel(labels.get(reward.id) + "   •   " + reward.quest.getName()));
+			rows.add(row);
+		}
+		JScrollPane list = new JScrollPane(rows);
+		list.setPreferredSize(new Dimension(505, Math.min(360, rows.getPreferredSize().height + 6)));
+		if (confirm("Unlock quest rewards", new Object[]{
+			"Unlock selected rewards from completed quests in this run?", list,
+			"Permissions only. This adds no GP or eligible loot."}))
+		{
+			List<QuestReward> selected = new ArrayList<>();
+			for (int i = 0; i < choices.size(); i++)
+			{
+				if (choices.get(i).isSelected())
+				{
+					selected.add(rewards.get(i));
+				}
+			}
+			source.edit.accept(state -> selected.forEach(reward -> reward.grant(state)));
+		}
+	}
+
+	void itemAction(View v, int id, String name, ItemAction action)
+	{
+		String reason = "";
+		if (action == ItemAction.UNLOCK || action == ItemAction.LOCK)
+		{
+			JTextField note = new JTextField();
+			String title = (action == ItemAction.UNLOCK ? "Unlock " : "Re-lock ") + name + "?";
+			if (!confirm(title, new Object[]{
+				"This decision is logged. Older drops cannot change this permission.", "Optional note", note}))
+			{
+				return;
+			}
+			reason = note.getText().trim();
+		}
+		String decision = reason;
+		v.edit.accept(s -> action.apply(s, id, name, decision));
+	}
+
+	private static String date(Rebuild.Event event)
+	{
+		return DATE.format(Instant.ofEpochMilli(event.time));
+	}
+
+	private void refreshHistory()
+	{
+		StringBuilder audit = new StringBuilder();
+		StringBuilder finance = new StringBuilder();
+		if (view != null)
+		{
+			String term = findHistory.getText().toLowerCase(Locale.ROOT);
+			int run = view.runCount;
+			for (int i = view.history.size() - 1; i >= 0; i--)
+			{
+				Rebuild.Event e = view.history.get(i);
+				if (e.kind == GE_BASELINE && e.id == 0)
+				{
+					continue;
+				}
+				boolean money = e.kind == GE_BUY || e.kind == GE_SELL || e.kind == CREDIT_COINS;
+				String line = "Run " + run + "    " + date(e) + "    " + e.kind + "    "
+					+ (e.kind == CLEAR ? "" : money ? String.format("%+,d GP", e.kind == GE_BUY ? -e.amount : e.amount)
+						: e.kind == GE_UPDATE || e.kind == GE_BASELINE ? (e.id == 0 ? "" : view.name(e.id) + " • " + e.amount + " GP reported")
+						: e.id == 0 ? e.amount + " GP" : view.name(e.id) + " (#" + e.id + ")" + (e.amount > 0 ? " × " + e.amount : ""))
+					+ "    " + e.note + "\n";
+				if (line.toLowerCase(Locale.ROOT).contains(term))
+				{
+					audit.append(line);
+				}
+				if (run == view.run && (money || e.kind == START || e.kind == ADJUST_GP))
+				{
+					finance.append(line);
+				}
+				if (e.kind == START)
+				{
+					run--;
+				}
+			}
+		}
+		history.setText(audit.toString());
+		ledger.setText(finance.toString());
+		history.setCaretPosition(0);
+		ledger.setCaretPosition(0);
+	}
+
+	volatile Object draft;
+	private JDialog setupWindow;
+
+	private void closeSetup()
+	{
+		draft = null;
+		if (setupWindow != null)
+		{
+			setupWindow.dispose();
+			setupWindow = null;
+		}
+	}
+
+	private void clearRun()
+	{
+		View current = view;
+		if (current == null || current.run == 0)
+		{
+			return;
+		}
+		Object[] message = {
+			"End run " + current.run + " for " + current.player + " and return to setup?",
+			"This clears active unlocks, goals, pending reviews and " + current.gp + " eligible GP.",
+			"History stays available. Your in-game items, coins and existing GE offers are unchanged."
+		};
+		if (JOptionPane.showOptionDialog(frame, message, "Clear current run?",
+			JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE, null,
+			new String[]{"Clear run", "Cancel"}, "Cancel") == 0)
+		{
+			current.edit.accept(Rebuild::clearRun);
+		}
+	}
+
+	private void setup()
+	{
+		if (setupWindow != null && setupWindow.isDisplayable())
+		{
+			setupWindow.toFront();
+			return;
+		}
+		draft = new Object();
+		JDialog dialog = new JDialog(frame, "New run for " + view.player, false);
+		setupWindow = dialog;
+		dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
+		dialog.addWindowListener(new java.awt.event.WindowAdapter()
+		{
+			@Override
+			public void windowClosed(java.awt.event.WindowEvent event)
+			{
+				if (setupWindow == dialog)
+				{
+					draft = null;
+					setupWindow = null;
+				}
+			}
+		});
+		dialog.setContentPane(new RunSetup(view));
+		dialog.setMinimumSize(new Dimension(880, 660));
+		dialog.setSize(990, 720);
+		dialog.setLocationRelativeTo(frame);
+		dialog.setVisible(true);
+	}
+
+	private void adjust()
+	{
+		View v = view;
+		JTextField amount = new JTextField();
+		JTextField reason = new JTextField();
+		if (confirm("Manual GP adjustment", new Object[]{"Signed whole GP amount (negative for expense)", amount, "Reason", reason}))
+		{
+			try
+			{
+				long value = Long.parseLong(amount.getText().trim());
+				String note = reason.getText().trim();
+				if (value == 0 || note.isBlank())
+				{
+					throw new NumberFormatException();
+				}
+				v.edit.accept(s -> s.apply(Rebuild.Event.action(ADJUST_GP, 0, value, "", note)));
+			}
+			catch (NumberFormatException ex)
+			{
+				alert("Enter a nonzero whole amount and a reason.");
+			}
+		}
+	}
+
+	private void lookup()
+	{
+		View v = view;
+		String query = JOptionPane.showInputDialog(frame, "Search priced items by name or enter an item ID");
+		if (query != null && !query.isBlank())
+		{
+			v.search.accept(query.trim());
+		}
+	}
+
+	static JList<Integer> itemResults(Map<Integer, String> matches, Map<Integer, AsyncBufferedImage> sprites)
+	{
+		JList<Integer> list = new JList<>(matches.keySet().toArray(new Integer[0]));
+		list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+		list.setFixedCellHeight(42);
+		list.setFixedCellWidth(395);
+		list.setVisibleRowCount(Math.min(8, matches.size()));
+		list.setSelectedIndex(0);
+		Map<Integer, ImageIcon> icons = new java.util.HashMap<>();
+		sprites.forEach((id, image) ->
+		{
+			icons.put(id, new ImageIcon(image));
+			image.onLoaded(list::repaint);
+		});
+		DefaultListCellRenderer renderer = new DefaultListCellRenderer();
+		list.setCellRenderer((owner, id, index, selected, focus) ->
+		{
+			String name = matches.get(id) + " (#" + id + ")";
+			JLabel row = (JLabel) renderer.getListCellRendererComponent(owner, name, index, selected, focus);
+			row.setIcon(icons.get(id));
+			row.setIconTextGap(10);
+			return row;
+		});
+		return list;
+	}
+
+	void choose(Map<Integer, String> matches, Map<Integer, AsyncBufferedImage> sprites,
+		Consumer<Consumer<Rebuild>> edit)
+	{
+		if (matches.isEmpty())
+		{
+			alert("No results. Try a more specific name or numeric ID.");
+			return;
+		}
+		JList<Integer> list = itemResults(matches, sprites);
+		if (confirm("Track item", new Object[]{"Add a tracked item without granting permission.", new JScrollPane(list)})
+			&& list.getSelectedValue() != null)
+		{
+			int id = list.getSelectedValue();
+			edit.accept(s -> s.apply(Rebuild.Event.action(TRACK, id, 0, "", matches.get(id))));
+			search.setText(String.valueOf(id));
+			filter.setSelectedIndex(0);
+		}
+	}
+
+	private boolean confirm(String title, Object body)
+	{
+		return JOptionPane.showConfirmDialog(frame != null && frame.isShowing() ? frame : null, body, title, JOptionPane.OK_CANCEL_OPTION,
+			JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION;
+	}
+
+	void alert(String message)
+	{
+		JOptionPane.showMessageDialog(frame, message, "Rebuild Mode", JOptionPane.INFORMATION_MESSAGE);
+	}
+}

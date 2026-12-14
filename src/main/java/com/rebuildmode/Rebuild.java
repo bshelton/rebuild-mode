@@ -1,0 +1,306 @@
+package com.rebuildmode;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+// One account's append-only history. A START boundary also identifies the run.
+final class Rebuild
+{
+	enum Kind
+	{
+		START, CLEAR, TRACK, STARTER, BANK_IMPORT, COLLECTION_LOG_IMPORT, MANUAL_UNLOCK, REVOKE, PENDING, CONFIRM_DROP, DISMISS,
+		GOAL, GRIND, PAUSE, REMOVE_GOAL, ADJUST_GP, LOOT, PICKUP, REMOVE_LOOT,
+		GE_BASELINE, GE_UPDATE, GE_IGNORE, GE_SELL, GE_BUY, CREDIT_COINS, QUEST_REWARD
+	}
+
+	static final class Event
+	{
+		final long time;
+		final Kind kind;
+		final int id;
+		final int raw;
+		final long amount;
+		final String reference;
+		final String note;
+
+		Event(long time, Kind kind, int id, int raw, long amount, String reference, String note)
+		{
+			this.time = time;
+			this.kind = kind;
+			this.id = id;
+			this.raw = raw;
+			this.amount = amount;
+			this.reference = reference;
+			this.note = note;
+		}
+
+		static Event action(Kind kind, int id, long amount, String reference, String note)
+		{
+			return new Event(System.currentTimeMillis(), kind, id, id, amount, reference, note);
+		}
+	}
+
+	final List<Event> history = new ArrayList<>();
+	final Set<Integer> catalog = new LinkedHashSet<>();
+	final Set<Integer> goals = new LinkedHashSet<>();
+	final Map<Integer, Event> permissions = new HashMap<>();
+	final Map<String, Event> pending = new LinkedHashMap<>();
+	final Set<String> quantityOnly = new LinkedHashSet<>();
+	final Map<String, LootLot> lots = new LinkedHashMap<>();
+	private final Set<String> observations = new LinkedHashSet<>();
+	Exchange exchange = new Exchange();
+	int run;
+	int runCount;
+	int grind;
+	long balance;
+	String rule;
+
+	Rebuild()
+	{
+		resetCatalog();
+	}
+
+	private void resetCatalog()
+	{
+		catalog.clear();
+		catalog.addAll(Gear.STARTING_CATALOG);
+	}
+
+	boolean unlocked(int id)
+	{
+		Event last = permissions.get(id);
+		return last != null && last.kind != Kind.REVOKE;
+	}
+
+	void clearRun()
+	{
+		apply(Event.action(Kind.CLEAR, 0, 0, "", "Run cleared"));
+	}
+
+	void start(String rule, List<Integer> starters, long allowance)
+	{
+		List<StartingItems.Choice> choices = new ArrayList<>();
+		for (int id : starters)
+		{
+			choices.add(new StartingItems.Choice(id, "", StartingItems.Source.STARTER));
+		}
+		startRun(rule, choices, allowance);
+	}
+
+	void startRun(String rule, List<StartingItems.Choice> choices, long allowance)
+	{
+		Set<Integer> ids = new LinkedHashSet<>();
+		for (StartingItems.Choice choice : choices)
+		{
+			require(choice.getId() > 0 && ids.add(choice.getId()) && choice.getSource() != null && choice.getName() != null);
+		}
+		apply(Event.action(Kind.START, 0, allowance, "", rule));
+		for (StartingItems.Choice choice : choices)
+		{
+			int id = choice.getId();
+			if (!catalog.contains(id))
+			{
+				apply(Event.action(Kind.TRACK, id, 0, "", choice.getName()));
+			}
+			StartingItems.Source source = choice.getSource();
+			Kind kind = source == StartingItems.Source.LOG ? Kind.COLLECTION_LOG_IMPORT
+				: source == StartingItems.Source.STARTER ? Kind.STARTER : Kind.BANK_IMPORT;
+			apply(Event.action(kind, id, 0, source.name(), source.label));
+		}
+	}
+
+	static void require(boolean valid)
+	{
+		if (!valid)
+		{
+			throw new IllegalArgumentException("Invalid or outdated rebuild action");
+		}
+	}
+
+	void apply(Event e)
+	{
+		require(e.time > 0 && e.note != null && e.reference != null && e.kind != null);
+		require(run > 0 || e.kind == Kind.START);
+		if (e.kind == Kind.GE_BASELINE || e.kind == Kind.GE_UPDATE)
+		{
+			exchange.record(e, history.size(), balance);
+			history.add(e);
+			return;
+		}
+		if (e.kind == Kind.GE_BUY || e.kind == Kind.GE_SELL || e.kind == Kind.GE_IGNORE)
+		{
+			exchange.review(this, e);
+			history.add(e);
+			return;
+		}
+		if (e.kind == Kind.QUEST_REWARD)
+		{
+			require(e.id > 0 && e.amount == 0 && !e.note.isBlank() && !e.reference.isBlank()
+				&& !permissions.containsKey(e.id));
+			catalog.add(e.id);
+			permissions.put(e.id, e);
+			history.add(e);
+			return;
+		}
+		if (e.kind == Kind.CREDIT_COINS)
+		{
+			LootLot coins = lots.get(e.reference);
+			require(coins != null && e.id == net.runelite.api.gameval.ItemID.COINS && coins.getDrop().raw == e.id);
+			long credited = Math.addExact(balance, e.amount);
+			lots.put(e.reference, coins.remove(e.amount));
+			balance = credited;
+			history.add(e);
+			return;
+		}
+		if (e.kind != Kind.START && e.kind != Kind.CLEAR && e.kind != Kind.ADJUST_GP && e.kind != Kind.TRACK
+			&& e.kind != Kind.LOOT && e.kind != Kind.PICKUP && e.kind != Kind.REMOVE_LOOT && e.kind != Kind.DISMISS)
+		{
+			require(catalog.contains(e.id));
+		}
+		switch (e.kind)
+		{
+			case START:
+			case CLEAR:
+				require(e.kind == Kind.CLEAR ? e.id == 0 && e.amount == 0
+					: e.amount >= 0 && (e.note.equals("PvM rebuild") || e.note.equals("Drop only")));
+				boolean starting = e.kind == Kind.START;
+				run = starting ? ++runCount : 0;
+				rule = starting ? e.note : null;
+				resetCatalog();
+				permissions.clear();
+				goals.clear();
+				pending.clear();
+				lots.clear();
+				exchange = new Exchange();
+				quantityOnly.clear();
+				grind = 0;
+				balance = starting ? e.amount : 0;
+				break;
+			case TRACK:
+				require(e.id > 0 && catalog.add(e.id));
+				break;
+			case BANK_IMPORT:
+			case COLLECTION_LOG_IMPORT:
+			case STARTER:
+				require(!permissions.containsKey(e.id));
+				permissions.put(e.id, e);
+				break;
+			case MANUAL_UNLOCK:
+			case REVOKE:
+				require(unlocked(e.id) == (e.kind == Kind.REVOKE));
+				permissions.put(e.id, e);
+				if (e.kind == Kind.REVOKE)
+				{
+					exchange.revoked(e.id);
+				}
+				// Keep M2 quantity reviews, but they cannot undo this permission decision.
+				pending.values().removeIf(p -> p.id == e.id && p.kind == Kind.PENDING);
+				for (Event drop : pending.values())
+				{
+					if (drop.id == e.id)
+					{
+						quantityOnly.add(drop.reference);
+					}
+				}
+				break;
+			case LOOT:
+			case PENDING:
+				require((e.kind == Kind.LOOT || !unlocked(e.id)) && e.id > 0 && e.amount > 0 && e.raw > 0 && !e.reference.isBlank()
+					&& observations.add(e.reference));
+				pending.put(e.reference, e);
+				break;
+			case REMOVE_LOOT:
+				LootLot lot = lots.get(e.reference);
+				require(lot != null && lot.getDrop().id == e.id && !e.note.isBlank());
+				lots.put(e.reference, lot.remove(e.amount));
+				break;
+			case PICKUP:
+			case CONFIRM_DROP:
+			case DISMISS:
+				Event candidate = pending.get(e.reference);
+				require(candidate != null && candidate.id == e.id);
+				if (e.kind == Kind.PICKUP)
+				{
+					require(e.amount > 0 && e.amount <= candidate.amount && e.raw == candidate.raw);
+					lots.put(e.reference, new LootLot(candidate, e.amount, e.amount));
+					pending.remove(e.reference);
+					if (catalog.contains(e.id) && !unlocked(e.id) && !quantityOnly.contains(e.reference))
+					{
+						permissions.put(e.id, e);
+					}
+				}
+				else if (e.kind == Kind.CONFIRM_DROP)
+				{
+					// Original M1 confirmations granted permission and closed sibling reviews.
+					// Never infer historical eligible quantities from those records.
+					require(candidate.kind == Kind.PENDING && catalog.contains(e.id));
+					permissions.put(e.id, e);
+					pending.values().removeIf(p -> p.id == e.id && p.kind == Kind.PENDING);
+				}
+				else
+				{
+					pending.remove(e.reference);
+				}
+				quantityOnly.remove(e.reference);
+				break;
+			case GOAL:
+				require(goals.add(e.id));
+				break;
+			case GRIND:
+				require(goals.contains(e.id));
+				grind = e.id;
+				break;
+			case PAUSE:
+				require(grind == e.id);
+				grind = 0;
+				break;
+			case REMOVE_GOAL:
+				require(goals.remove(e.id));
+				if (grind == e.id)
+				{
+					grind = 0;
+				}
+				break;
+			case ADJUST_GP:
+				require(e.amount != 0 && !e.note.isBlank());
+				long next = Math.addExact(balance, e.amount);
+				require(next >= 0);
+				if (e.amount < 0)
+				{
+					exchange.spent(-e.amount);
+				}
+				balance = next;
+				break;
+		}
+		history.add(e);
+	}
+
+	void confirmPickup(String reference, long quantity)
+	{
+		Event drop = pending.get(reference);
+		require(drop != null);
+		apply(new Event(System.currentTimeMillis(), Kind.PICKUP, drop.id, drop.raw, quantity, reference, drop.note));
+	}
+
+	boolean observed(String reference)
+	{
+		return observations.contains(reference);
+	}
+
+	boolean observe(Event drop)
+	{
+		require(drop.kind == Kind.PENDING || drop.kind == Kind.LOOT);
+		if (run == 0 || observed(drop.reference)
+			|| (drop.kind == Kind.PENDING && (!catalog.contains(drop.id) || unlocked(drop.id))))
+		{
+			return false;
+		}
+		apply(drop);
+		return true;
+	}
+}

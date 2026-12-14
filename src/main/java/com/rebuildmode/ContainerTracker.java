@@ -1,0 +1,117 @@
+package com.rebuildmode;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import net.runelite.api.Client;
+import net.runelite.api.Item;
+import net.runelite.api.ItemContainer;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.widgets.Widget;
+import net.runelite.client.game.ItemManager;
+
+// Per-run client-thread cache. Rendering uses only an immutable copy of gear IDs.
+final class ContainerTracker
+{
+	private final Client client;
+	private final ItemManager items;
+	private final GearOverlay overlay;
+	private final Map<Integer, Integer> canonical = new HashMap<>();
+	private final Map<Integer, Integer> gear = new HashMap<>();
+	private Set<Integer> wornGear = Set.of();
+
+	ContainerTracker(Client client, ItemManager items, GearOverlay overlay)
+	{
+		this.client = client;
+		this.items = items;
+		this.overlay = overlay;
+		overlay.setGear(Map.of());
+	}
+
+	private boolean bankOpen()
+	{
+		Widget bank = client.getWidget(InterfaceID.Bankmain.ITEMS);
+		return bank != null && !bank.isHidden();
+	}
+
+	void baseline(Possessions possessions, Rebuild state)
+	{
+		update(InventoryID.INV, client.getItemContainer(InventoryID.INV), possessions, state);
+		update(InventoryID.WORN, client.getItemContainer(InventoryID.WORN), possessions, state);
+		if (bankOpen())
+		{
+			update(InventoryID.BANK, client.getItemContainer(InventoryID.BANK), possessions, state);
+		}
+	}
+
+	boolean update(int containerId, ItemContainer container, Possessions possessions, Rebuild state)
+	{
+		if (container == null)
+		{
+			return false;
+		}
+		Possessions.Location location;
+		switch (containerId)
+		{
+			case InventoryID.INV: location = Possessions.Location.INVENTORY; break;
+			case InventoryID.WORN: location = Possessions.Location.EQUIPMENT; break;
+			case InventoryID.BANK: location = Possessions.Location.BANK; break;
+			default: return false;
+		}
+		int knownGear = gear.size();
+		Map<Integer, Long> counts = new HashMap<>();
+		Map<Integer, Long> rawCounts = new HashMap<>();
+		for (Item item : container.getItems())
+		{
+			int raw = item.getId();
+			if (raw <= 0 || item.getQuantity() <= 0)
+			{
+				continue;
+			}
+			int id = canonical.computeIfAbsent(raw, this::identify);
+			if (id <= 0)
+			{
+				continue;
+			}
+			counts.merge(id, (long) item.getQuantity(), Long::sum);
+			if (containerId == InventoryID.INV)
+			{
+				rawCounts.merge(raw, (long) item.getQuantity(), Long::sum);
+			}
+		}
+		if (knownGear != gear.size())
+		{
+			overlay.setGear(gear);
+		}
+		if (containerId == InventoryID.WORN)
+		{
+			wornGear = new HashSet<>(counts.keySet());
+			wornGear.removeIf(id -> !gear.containsKey(id));
+		}
+		return possessions.update(location, counts, rawCounts, client.getTickCount(), bankOpen(), state);
+	}
+
+	private int identify(int raw)
+	{
+		if (items.getItemComposition(raw).getPlaceholderTemplateId() != -1)
+		{
+			return -1;
+		}
+		int id = items.canonicalize(raw);
+		if (Gear.matches(items, id))
+		{
+			gear.put(raw, id);
+			gear.put(id, id);
+		}
+		return id;
+	}
+
+	Set<Integer> locked(Rebuild state)
+	{
+		Set<Integer> locked = new HashSet<>(wornGear);
+		locked.removeIf(state::unlocked);
+		return locked;
+	}
+}

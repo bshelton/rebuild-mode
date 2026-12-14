@@ -1,0 +1,70 @@
+# Development and verification
+
+Based on the [official template](https://github.com/runelite/example-plugin/tree/46e14f2c448fab6cbc599df1015b9631dcf1fc52). The unchanged wrapper uses Gradle 8.10. The template's `latest.release` resolved to RuneLite client and API **1.13.10** during release preparation. Recheck resolution before distribution. The macOS developer run task exports `com.apple.eawt` to support RuneLite's full-screen adapter on JDK 21. No client modification or extra runtime dependency is needed.
+
+| Milestone | Implemented | Remaining verification |
+| --- | --- | --- |
+| M0 | Standard plugin metadata, development launcher, sidebar, resizable Swing window, native sprites, movable overlay, profile and NPC loot subscriptions | Real sprites, multiple monitors, resize and reopen under a live login |
+| M1 | Account-scoped runs, reviewed baseline, 12 initial gear cards, catalog additions, manual decisions, pending drops, active grind, session estimate, signed ledger, archived history | Real account switching, drops, persistence on disk, logout, world hops and plugin reload |
+| M2 | One-time starting imports, partial Collection Log preview, three gear overlays, item menus, optional equip blocking, worn warnings, observed ownership, quantity review and pickup matching | Full Collection Log coverage, marker positions, warnings, real drop timing and persistence across restarts |
+| M3 in progress | GE fill review, confirmed coin credits, sale attribution, funded PvM purchases and quest reward scans | Live transaction checks, stronger collection evidence, grind statistics, KC and filters |
+| M4 in progress | CI, packaging tests, release checklist and local recovery instructions in place | Accessibility, performance, export, in-game verification and release review |
+
+## Implementation limits
+
+- A run stays active until cleared or replaced. Archived runs remain searchable in History. No restoring archived runs or automatic carryover. Manual overrides remain available in both.
+- NPC loot automatically adds newly detected gear to Equipment and queues it for review. The same gear classification is used for GE purchases and drops. Reviewing a pickup grants permission. Tracking alone does not. RuneLite canonicalization handles noted IDs and supported worn forms. Placeholder loot is ignored. The plugin does not infer ownership, equivalent upgrades, kill counts or pickup from inventory changes.
+- The sole loot adapter is Loot Tracker's NPC event. It requires Loot Tracker to be running. No forced dependency or automatic setting changes. Matching stacks from the same source in one tick are collapsed regardless of order. Exact stored observation references are rejected on replay. RuneLite supplies no durable unique drop ID here. Distinct identical kills in that tick may merge, so the review count may be low. A later delivery with a new timestamp and tick cannot be distinguished from a fresh drop reliably. Use Dismiss for duplicates.
+- Session estimates reset on a new run, logout or plugin restart. The grid includes goals as a filter and actions on each card. Richer slot, style and ownership filters and dedicated goal statistics are deferred.
+- No plugin network calls, remote services, account credentials, bundled item art, gameplay automation or client frame changes. Reviewed [Plugin Hub guidance](https://github.com/runelite/plugin-hub), [review process](https://github.com/runelite/runelite/wiki/Plugin-Hub-Review) and [restricted features](https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features). No Hub submission or CI approval.
+
+## Architecture and recovery
+
+- The client thread owns the Rebuild event journal. ConfigManager.getRSProfileKey and RuneScapeProfileChanged identify the account. GameStateChanged gates access. GameTick retries when the client reports login before the player name or profile is available. A pending read is never duplicated. Commands carry account-generation and run guards. A View snapshot feeds the EDT and OverlayPanel. ClientToolbar, NavigationButton and PluginPanel launch the plugin-owned JFrame. ItemManager.getImage and AsyncBufferedImage.addTo supply sprites.
+- [WidgetItemOverlay](https://static.runelite.net/runelite-client/apidocs/net/runelite/client/ui/overlay/WidgetItemOverlay.html) registers bank, equipment and inventory drawing. [ItemContainerChanged](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/events/ItemContainerChanged.html) updates cached gear and quantity snapshots. Session-only evidence is cleared on run or account transitions.
+- The GE adapter uses [MenuOptionClicked.consume](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/events/MenuOptionClicked.html), InterfaceID.GeOffers.SETUP_CONFIRM, VarbitID.GE_NEWOFFER_TYPE and VarPlayerID.TRADINGPOST_SEARCH. It only checks the active client-thread profile.
+- LootReceived, LootRecordType.NPC, ItemStack, ItemManager.canonicalize, getItemComposition, getItemPrice and search were checked against the resolved client. The adapter stores raw and canonical IDs for candidates. Review confirmations carry the original reference. Manual money changes use checked long arithmetic.
+- Setup reads InventoryID.INV, WORN and BANK on demand. Collection log previews read visible ITEMS_CONTENTS children with positive quantities and zero opacity. While setup is open the plugin also observes search callback 4100 via ScriptPreFired, following the argument convention in [WikiSync](https://github.com/weirdgloop/WikiSync/blob/1ff4ea0653395b552844d658d3668815d82e0a79/src/main/java/com/andmcadams/wikisync/WikiSyncPlugin.java). The Collection Log reader invokes no game script or menu action. This callback is version-sensitive and full coverage is never assumed. Verify after updates. The history records BANK_IMPORT with the individual container label, COLLECTION_LOG_IMPORT or STARTER.
+- Local schema 1 uses one JSON journal per RuneScape profile in the plugin data directory returned by Plugin.getPluginDirectory() under `rebuild-mode`. Each START begins the next numbered run. Each event records time, kind, canonical and raw IDs, amount, reference and note. No earlier released schemas exist. Unknown versions or malformed journals stop loading. Future migrations must validate the old version before conversion.
+- RuneLite Filepath and a serialized background queue write snapshots only on history changes. A temporary file replaces the current JSON atomically, retaining the preceding file as a sibling .bak. A crash before the queue drains can lose recent changes. Use one client per profile. For recovery, close RuneLite, preserve both files, copy the matching .bak over the damaged .json and reopen. Never rename a different account's file. Overlay preferences, GE restriction and window bounds use RuneLite configuration.
+
+## Verification
+
+The Gradle build and 61 automated tests passed, including quest grants and re-locks, partial GE fills, concurrent budgets, stale reviews, coin credits, equip click filtering and cancellation, item menu choices, override replay, marker drawing and toggles, cooldowns, partial pickups, repeat observations, quantity removal, stale drops, switching modes without losing draft choices, GE policy and confirmation routing, run clearing and reload, draft selection across sources, exclusion rules, grouped GP amounts, import provenance and journal reload. Coverage includes two account keys, two runs, stale and repeated observations, reviewed grants, manual revocations, estimation, ledger bounds, missing prices and sprites, JSON replay and invalid data, goals, dashboard filtering and overlay rendering. Tests use synthetic data and in-memory JSON. They do not prove game behavior or filesystem durability.
+
+The M3 development client initialized and registered the plugin and GE listener. Startup alone does not verify gameplay. Automated UI checks use synthetic data. No game input is automated.
+
+### Manual acceptance checks
+
+- [ ] Log in, check player name, start with one starter and zero GP. Move, resize, close and reopen the window. Verify native images and normal game focus.
+- [x] Bank, inventory and equipment scans worked in a manual in-game test on December 13, 2026.
+- [x] The Collection Log scan worked in a manual check on December 13, 2026. Full log coverage remains unverified.
+- [ ] Check that bank placeholders are excluded, duplicate IDs count once and an excluded item stays locked after withdrawal.
+- [ ] Scan an obtained and an unobtained Collection Log entry, test search and page scans, and verify the review list and History match your selections. Test cancel and logout during setup.
+- [ ] Set a grind and check the sidebar, dashboard and overlay agree. Move, hide and restore the overlay.
+- [ ] Observe a gear drop outside the initial catalog. Verify it starts pending, has no eligible GP effect, and grants once on confirmation. Re-lock, restart and check history.
+- [ ] Add a manual credit and debit. Verify estimates stay separate and negative balances are rejected.
+- [ ] Hop worlds, switch accounts, disable and re-enable. Check isolation, no duplicate windows and restoration after restart.
+- [ ] On a test profile, cancel a new run, then confirm one. Check the old history remains and no grants or balance carry over.
+
+- [ ] Cancel **Clear run**, then confirm on a test run. Restart and check that only History is available until starting the next run.
+- [ ] Verify the standard GE buy confirmation using an inexpensive locked item and a price you are willing to pay if the guard fails. Check the local message and that no offer was created. Test unlocked items, gear outside Equipment, supplies and selling separately.
+
+- [ ] Check red locks, clear unlocked sprites and goal borders on a real item in the bank, inventory and equipment tab. Toggle each separately. Check that supplies and placeholders have no marker.
+- [ ] Right-click an untracked item, add a goal, set a grind, cancel an unlock and verify it stays locked. Confirm the unlock and check History, the goal border and the absence of a check mark.
+- [ ] Enable Block locked gear. Verify withdrawing and depositing still work, then try Wear or Wield on locked gear in the inventory and bank interface. Check the equipment slot stays unchanged. Unlock and retry, then verify removal.
+- [ ] With blocking off, equip locked gear, remove it, wait 15 ticks, then re-equip. Verify the warning is informational, fires once per transition and respects the setting.
+- [ ] Pick up a partial stack from an NPC. Verify the suggested quantity if available, confirm the actual amount, remove part with a reason and restart. Check remaining quantity, source, GP and permissions.
+- [ ] Leave a drop on the ground. Withdraw that item from the bank later and confirm no automatic permission, eligible quantity or GP is granted.
+
+- [ ] Scan completed quests on an active run, exclude one reward, confirm, re-lock another and rescan. Verify Sunspear and Hallowed flail after The Blood Moon Rises.
+- [ ] Observe an existing offer at login, a partial fill, cancellation, collection, reuse and restart. Compare each reported delta with GE history. Confirm actual net proceeds only once.
+- [ ] Verify a reviewed purchase against available GP, check Drop only rejects it and confirm a manual re-lock survives prior reviews.
+
+## Plugin Hub release checklist
+
+1. Complete the in-game checks above on a test run. Verify that logout, world hops, stale events and disabled settings cannot affect another run. Check the equip and GE guards with other menu plugins enabled.
+2. Run `./gradlew clean build` and verify the three GitHub Actions builds. Compare the resolved RuneLite dependency with [runelite.version](https://github.com/runelite/plugin-hub/blob/master/runelite.version). The Hub uses its own [standard build](https://github.com/runelite/plugin-hub-tooling/blob/v6/package/src/main/resources/net/runelite/pluginhub/packager/standard-build.gradle).
+3. Review the [Hub rules](https://github.com/runelite/plugin-hub#reviewing). Disclose both client-side click guards, the local menu callbacks, the quest status query, Collection Log observation and local profile storage. No new menu action sends a request to the game server.
+4. Follow the [submission instructions](https://github.com/runelite/plugin-hub#submitting-a-plugin). The only change in the Hub fork should be `plugins/rebuild-mode` with the HTTPS repository URL ending in `.git` and the full reviewed commit SHA. Refresh the SHA after each plugin change.
+5. Verify upstream CI and address reviewer feedback before advertising Hub availability. The local build does not establish RuneLite approval.

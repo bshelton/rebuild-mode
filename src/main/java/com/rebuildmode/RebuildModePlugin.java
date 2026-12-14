@@ -1,0 +1,668 @@
+package com.rebuildmode;
+
+import com.google.inject.Provides;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.function.Consumer;
+import javax.inject.Inject;
+import javax.swing.SwingUtilities;
+import net.runelite.api.ChatMessageType;
+import net.runelite.api.Client;
+import net.runelite.api.GameState;
+import net.runelite.api.GrandExchangeOffer;
+import net.runelite.api.events.GrandExchangeOfferChanged;
+import net.runelite.api.Player;
+import net.runelite.api.Menu;
+import net.runelite.api.MenuAction;
+import net.runelite.api.MenuEntry;
+import net.runelite.api.events.MenuOpened;
+import net.runelite.api.events.ItemContainerChanged;
+import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.GameTick;
+import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.events.ScriptPreFired;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.api.gameval.VarPlayerID;
+import net.runelite.api.gameval.VarbitID;
+import net.runelite.client.callback.ClientThread;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.RuneScapeProfileChanged;
+import net.runelite.client.game.ItemManager;
+import net.runelite.client.game.ItemStack;
+import net.runelite.client.plugins.Plugin;
+import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.loottracker.LootReceived;
+import net.runelite.client.ui.ClientToolbar;
+import net.runelite.client.ui.NavigationButton;
+import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.util.AsyncBufferedImage;
+import net.runelite.client.util.ImageUtil;
+import net.runelite.http.api.loottracker.LootRecordType;
+
+@PluginDescriptor(name = "Rebuild Mode", internalName = "rebuild-mode",
+	description = "Track gear unlocks, goals, loot and eligible GP during a self-imposed rebuild.",
+	tags = {"rebuild", "gear", "progress", "loot", "challenge"})
+public class RebuildModePlugin extends Plugin
+{
+	@Inject private Client client;
+	@Inject private ClientThread clientThread;
+	@Inject private ConfigManager configs;
+	@Inject private RebuildModeConfig config;
+	@Inject private ItemManager items;
+	@Inject private ClientToolbar toolbar;
+	@Inject private OverlayManager overlays;
+	@Inject private ScheduledExecutorService executor;
+
+	private NavigationButton button;
+	private volatile Session active;
+	// Chained on the client thread. Pending writes finish before any subsequent login reads.
+	private CompletableFuture<Void> io = CompletableFuture.completedFuture(null);
+
+	@Provides
+	RebuildModeConfig provideConfig(ConfigManager manager)
+	{
+		return manager.getConfig(RebuildModeConfig.class);
+	}
+
+	@Override
+	protected void startUp()
+	{
+		Session session = new Session();
+		active = session;
+		button = NavigationButton.builder().tooltip("Rebuild Mode").icon(ImageUtil.loadImageResource(RebuildModePlugin.class, "icon.png"))
+			.panel(session.panel).build();
+		toolbar.addNavigation(button);
+		overlays.add(session.overlay);
+		overlays.add(session.gearOverlay);
+		session.display(null, "Log in to start");
+		reload();
+	}
+
+	@Override
+	protected void shutDown()
+	{
+		Session session = active;
+		active = null;
+		toolbar.removeNavigation(button);
+		overlays.remove(session.overlay);
+		overlays.remove(session.gearOverlay);
+		session.dashboard.dispose();
+	}
+
+	@Subscribe
+	public void onGameStateChanged(GameStateChanged event)
+	{
+		if (event.getGameState() != GameState.LOADING)
+		{
+			reload();
+		}
+	}
+
+	@Subscribe
+	public void onGameTick(GameTick event)
+	{
+		Session session = active;
+		if (session != null && (session.overlay.view == null || !session.ready()))
+		{
+			session.load();
+		}
+		if (session != null && session.ready() && session.state.run > 0 && session.baselineTicks > 0
+			&& --session.baselineTicks == 0)
+		{
+			GrandExchangeOffer[] offers = client.getGrandExchangeOffers();
+			int before = session.state.history.size();
+			for (int slot = 0; slot < offers.length; slot++)
+			{
+				session.observeOffer(slot, offers[slot], true);
+			}
+			if (before != session.state.history.size())
+			{
+				session.publish(true);
+			}
+		}
+		if (session != null && session.dirty && session.ready())
+		{
+			session.publish(false);
+		}
+	}
+
+	@Subscribe
+	public void onGrandExchangeOfferChanged(GrandExchangeOfferChanged event)
+	{
+		Session session = active;
+		if (session != null && session.ready() && session.state.run > 0 && session.baselineTicks == 0)
+		{
+			int before = session.state.history.size();
+			session.observeOffer(event.getSlot(), event.getOffer(), false);
+			if (session.state.history.size() != before)
+			{
+				session.publish(true);
+			}
+		}
+	}
+
+	@Subscribe
+	public void onItemContainerChanged(ItemContainerChanged event)
+	{
+		Session session = active;
+		if (session != null && session.ready() && session.state.run > 0)
+		{
+			session.dirty |= session.containers.update(event.getContainerId(), event.getItemContainer(),
+				session.loot.possessions, session.state);
+		}
+	}
+
+	@Subscribe
+	public void onRuneScapeProfileChanged(RuneScapeProfileChanged event)
+	{
+		reload();
+	}
+
+	private void reload()
+	{
+		Session session = active;
+		clientThread.invokeLater(() ->
+		{
+			if (session != null && session == active)
+			{
+				session.load();
+			}
+		});
+	}
+
+	@Subscribe
+	public void onScriptPreFired(ScriptPreFired event)
+	{
+		Session session = active;
+		if (session != null && session.dashboard.draft != null && session.ready())
+		{
+			session.snapshots.observe(event, session.dashboard.draft);
+		}
+	}
+
+	private int menuItem(MenuEntry entry)
+	{
+		int raw = ItemMenu.rawId(entry);
+		if (raw <= 0 || raw >= client.getItemCount() || items.getItemComposition(raw).getPlaceholderTemplateId() != -1)
+		{
+			return -1;
+		}
+		return items.canonicalize(raw);
+	}
+
+	@Subscribe
+	public void onMenuOpened(MenuOpened event)
+	{
+		Session session = active;
+		if (session == null || !session.ready() || session.state.run == 0)
+		{
+			return;
+		}
+		View view = session.overlay.view;
+		if (view == null || view.run != session.state.run)
+		{
+			return;
+		}
+		MenuEntry[] entries = event.getMenuEntries();
+		for (int index = entries.length - 1; index >= 0; index--)
+		{
+			MenuEntry entry = entries[index];
+			if (!ItemMenu.supported(entry.getType(), entry.getParam1()))
+			{
+				continue;
+			}
+			int id = menuItem(entry);
+			if (id <= 0)
+			{
+				continue;
+			}
+			String name = items.getItemComposition(id).getMembersName();
+			int token = session.generation;
+			Menu menu = client.getMenu().createMenuEntry(1).setOption("Rebuild Mode")
+				.setTarget(name).setType(MenuAction.RUNELITE).createSubMenu();
+			for (ItemAction action : ItemAction.options(view, id))
+			{
+				menu.createMenuEntry(0).setOption(action.label).setType(MenuAction.RUNELITE)
+					.onClick(ignored -> SwingUtilities.invokeLater(() ->
+					{
+						if (active == session && session.generation == token)
+						{
+							session.dashboard.itemAction(view, id, name, action);
+						}
+					}));
+			}
+			return;
+		}
+	}
+
+	@Subscribe
+	public void onMenuOptionClicked(MenuOptionClicked event)
+	{
+		Session session = active;
+		if (event.isConsumed() || session == null)
+		{
+			return;
+		}
+		MenuAction action = event.getMenuAction();
+		if ("Take".equalsIgnoreCase(event.getMenuOption()) && (action == MenuAction.GROUND_ITEM_FIRST_OPTION
+			|| action == MenuAction.GROUND_ITEM_SECOND_OPTION || action == MenuAction.GROUND_ITEM_THIRD_OPTION
+			|| action == MenuAction.GROUND_ITEM_FOURTH_OPTION || action == MenuAction.GROUND_ITEM_FIFTH_OPTION))
+		{
+			if (session.ready() && session.state.run > 0)
+			{
+				session.loot.possessions.take(event.getId(), client.getTickCount());
+			}
+			return;
+		}
+		if (config.blockLocked() && ItemMenu.equip(action, event.getParam1(), event.getMenuOption())
+			&& session.ready() && session.state.run > 0)
+		{
+			int id = menuItem(event.getMenuEntry());
+			if (ItemMenu.block(event, session.state, id, id > 0 && Gear.matches(items, id)))
+			{
+				client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "Rebuild Mode: "
+					+ items.getItemComposition(id).getMembersName() + " is locked. Equip blocked.", null);
+			}
+			return;
+		}
+		if (!GeRestriction.isConfirmation(action, event.getParam1()))
+		{
+			return;
+		}
+		GeRestriction restriction = config.geRestriction();
+		if (restriction == GeRestriction.OFF || !session.ready() || session.state.run == 0)
+		{
+			return;
+		}
+		int type = client.getVarbitValue(VarbitID.GE_NEWOFFER_TYPE);
+		int raw = client.getVarpValue(VarPlayerID.TRADINGPOST_SEARCH);
+		if (type != 0 || raw <= 0 || raw >= client.getItemCount())
+		{
+			return;
+		}
+		int id = items.canonicalize(raw);
+		boolean gear = restriction == GeRestriction.GEAR && Gear.matches(items, id);
+		if (restriction.blocks(session.state, type, id, gear))
+		{
+			event.consume();
+			String name = items.getItemComposition(id).getMembersName();
+			client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "Rebuild Mode: " + name
+				+ " is locked in run " + session.state.run + ". Buy offer blocked.", null);
+		}
+	}
+
+	@Subscribe
+	public void onLootReceived(LootReceived event)
+	{
+		Session session = active;
+		if (event.getType() != LootRecordType.NPC || session == null || !session.ready() || session.state.run == 0)
+		{
+			return;
+		}
+		List<LootSession.Stack> stacks = new ArrayList<>();
+		for (ItemStack stack : event.getItems())
+		{
+			int raw = stack.getId();
+			if (raw > 0 && stack.getQuantity() > 0 && items.getItemComposition(raw).getPlaceholderTemplateId() == -1)
+			{
+				int id = items.canonicalize(raw);
+				stacks.add(new LootSession.Stack(raw, id, stack.getQuantity(), items.getItemPrice(id),
+					Gear.matches(items, id)));
+			}
+		}
+		int before = session.state.history.size();
+		if (session.loot.receive(session.state, client.getTickCount(), System.currentTimeMillis(), event.getName(), stacks))
+		{
+			session.publish(before != session.state.history.size());
+		}
+	}
+
+	private final class Session
+	{
+		final GearOverlay gearOverlay = new GearOverlay(config);
+		ContainerTracker containers;
+		boolean dirty;
+		final ProgressOverlay overlay = new ProgressOverlay(RebuildModePlugin.this, config);
+		final SnapshotReader snapshots = new SnapshotReader(client, items);
+		final Dashboard dashboard = new Dashboard(configs, this::scanQuests);
+		final RebuildPanel panel = new RebuildPanel(dashboard::open,
+			() -> configs.setConfiguration(RebuildModeConfig.GROUP, "overlay", !config.overlay()));
+		final Map<Integer, AsyncBufferedImage> images = new HashMap<>();
+		final Map<Integer, String> names = new HashMap<>();
+		String profile;
+		LoginCheck lastStatus;
+		Rebuild state;
+		LootSession loot;
+		volatile int generation;
+
+		private String playerName()
+		{
+			Player player = client.getLocalPlayer();
+			return player == null ? null : player.getName();
+		}
+
+		boolean ready()
+		{
+			return active == this && state != null && profile.equals(configs.getRSProfileKey())
+				&& client.getGameState() == GameState.LOGGED_IN && !java.util.Objects.toString(playerName(), "").isBlank();
+		}
+
+		void display(View view, String message)
+		{
+			overlay.view = view;
+			gearOverlay.view = view;
+			SwingUtilities.invokeLater(() ->
+			{
+				if (active == this)
+				{
+					panel.update(view, message);
+					dashboard.update(view, message);
+				}
+			});
+		}
+
+		void load()
+		{
+			String key = configs.getRSProfileKey();
+			LoginCheck check = LoginCheck.next(client.getGameState(), key, playerName(), profile,
+				state != null, overlay.view != null);
+			if (check == LoginCheck.WAITING || check == LoginCheck.SIGNED_OUT)
+			{
+				if (profile != null || lastStatus != check)
+				{
+					generation++;
+					profile = null;
+					state = null;
+					display(null, check == LoginCheck.WAITING ? "Waiting for player profile…" : "Log in to start");
+				}
+				lastStatus = check;
+				return;
+			}
+			if (check == LoginCheck.PUBLISH)
+			{
+				if (state.run > 0)
+				{
+					containers.baseline(loot.possessions, state);
+				}
+				publish(false);
+			}
+			if (check != LoginCheck.LOAD)
+			{
+				return;
+			}
+			lastStatus = check;
+			int token = ++generation;
+			profile = key;
+			state = null;
+			names.clear();
+			images.clear();
+			display(null, "Loading profile…");
+			io = io.handleAsync((unused, error) ->
+			{
+				try
+				{
+					Rebuild loaded = ProfileStore.load(getPluginDirectory(), key);
+					clientThread.invokeLater(() ->
+					{
+						if (active == this && token == generation && key.equals(configs.getRSProfileKey()))
+						{
+							state = loaded;
+							resetSession();
+							if (ready())
+							{
+								publish(false);
+							}
+						}
+					});
+				}
+				catch (IOException | RuntimeException ex)
+				{
+					fail(token, "Cannot read profile. Original kept.");
+				}
+				return null;
+			}, executor);
+		}
+
+		void fail(int token, String message)
+		{
+			clientThread.invokeLater(() ->
+			{
+				if (active == this && generation == token)
+				{
+					state = null;
+					display(null, message);
+				}
+			});
+		}
+
+		void save()
+		{
+			int token = generation;
+			String key = profile;
+			List<Rebuild.Event> events = List.copyOf(state.history);
+			io = io.handleAsync((unused, error) ->
+			{
+				try
+				{
+					ProfileStore.save(getPluginDirectory(), key, events);
+				}
+				catch (IOException | RuntimeException ex)
+				{
+					fail(token, "Save failed. Changes may be lost.");
+				}
+				return null;
+			}, executor);
+		}
+
+		void scanQuests(View source)
+		{
+			int token = generation;
+			clientThread.invokeLater(() ->
+			{
+				if (!ready() || generation != token || state.run == 0 || source.run != state.run)
+				{
+					return;
+				}
+				List<QuestReward> rewards = QuestReward.scan(state, quest -> quest.getState(client));
+				Map<Integer, String> labels = new HashMap<>();
+				Map<Integer, AsyncBufferedImage> sprites = new HashMap<>();
+				for (QuestReward reward : rewards)
+				{
+					labels.put(reward.id, items.getItemComposition(reward.id).getMembersName());
+					sprites.put(reward.id, images.computeIfAbsent(reward.id, i -> items.getImage(i)));
+				}
+				SwingUtilities.invokeLater(() ->
+				{
+					if (active == this && generation == token)
+					{
+						dashboard.questPreview(source, rewards, labels, sprites);
+					}
+				});
+			});
+		}
+
+		private int baselineTicks;
+
+		void observeOffer(int slot, GrandExchangeOffer offer, boolean baseline)
+		{
+			if (offer == null || slot < 0)
+			{
+				return;
+			}
+			Exchange.Snapshot snapshot = Exchange.Snapshot.read(slot, offer);
+			int raw = snapshot.getId();
+			if (snapshot.getState() == net.runelite.api.GrandExchangeOfferState.EMPTY
+				|| (raw > 0 && raw < client.getItemCount()))
+			{
+				state.exchange.observe(state, snapshot, raw == 0 ? 0 : items.canonicalize(raw), baseline);
+			}
+		}
+
+		void resetSession()
+		{
+			baselineTicks = 3;
+			loot = new LootSession();
+			containers = new ContainerTracker(client, items, gearOverlay);
+			if (state.run > 0 && ready())
+			{
+				containers.baseline(loot.possessions, state);
+			}
+		}
+
+		void publish(boolean persist)
+		{
+			dirty = false;
+			if (state.run > 0)
+			{
+				Set<Integer> warnings = loot.possessions.warnings(containers.locked(state), client.getTickCount());
+				if (config.warnLocked() && !warnings.isEmpty())
+				{
+					String worn = warnings.stream().map(i -> items.getItemComposition(i).getMembersName())
+						.collect(Collectors.joining(", "));
+					client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "Rebuild Mode: Locked equipment — " + worn, null);
+				}
+			}
+			if (persist)
+			{
+				save();
+			}
+			images.computeIfAbsent(ItemID.COINS, i -> items.getImage(i, 10000, false));
+			for (Exchange.Fill fill : state.exchange.pending.values())
+			{
+				names.computeIfAbsent(fill.getId(), i -> items.getItemComposition(i).getMembersName());
+			}
+			for (int id : state.catalog)
+			{
+				names.computeIfAbsent(id, i -> items.getItemComposition(i).getMembersName());
+				if (Gear.STARTING_CATALOG.contains(id) || id == state.grind)
+				{
+					images.computeIfAbsent(id, i -> items.getImage(i));
+				}
+			}
+			for (Rebuild.Event drop : state.pending.values())
+			{
+				names.computeIfAbsent(drop.id, i -> items.getItemComposition(i).getMembersName());
+			}
+			for (LootLot lot : state.lots.values())
+			{
+				names.computeIfAbsent(lot.getDrop().id, i -> items.getItemComposition(i).getMembersName());
+			}
+			int token = generation;
+			int run = state.run;
+			Consumer<Consumer<Rebuild>> edit = action -> clientThread.invokeLater(() ->
+			{
+				if (ready() && generation == token && state.run == run)
+				{
+					try
+					{
+						action.accept(state);
+						if (state.run != run)
+						{
+							resetSession();
+						}
+						publish(true);
+					}
+					catch (IllegalArgumentException | ArithmeticException ex)
+					{
+						alert(token, "Action rejected. Check the current state and available eligible GP.");
+					}
+				}
+			});
+			View view = new View(client.getLocalPlayer().getName(), state, loot, names, images, edit,
+				query -> clientThread.invokeLater(() ->
+				{
+					if (ready() && generation == token && state.run == run)
+					{
+						search(query, edit);
+					}
+				}), (source, query, callback) ->
+				{
+					Object draft = dashboard.draft;
+					clientThread.invokeLater(() ->
+					{
+						if (ready() && generation == token && state.run == run && draft != null && draft == dashboard.draft)
+						{
+							StartingItems.Result result = snapshots.read(source, query, draft);
+							SwingUtilities.invokeLater(() ->
+							{
+								if (active == this && generation == token && draft == dashboard.draft)
+								{
+									callback.accept(result);
+								}
+							});
+						}
+					});
+				}, ids -> clientThread.invokeLater(() ->
+				{
+					if (ready() && generation == token && state.run == run)
+					{
+						int before = images.size();
+						for (int id : ids)
+						{
+							images.computeIfAbsent(id, i -> items.getImage(i));
+						}
+						if (images.size() > before)
+						{
+							publish(false);
+						}
+					}
+				}));
+			display(view, "Start a run");
+		}
+
+		void alert(int token, String message)
+		{
+			SwingUtilities.invokeLater(() ->
+			{
+				if (active == this && generation == token)
+				{
+					dashboard.alert(message);
+				}
+			});
+		}
+
+		void search(String query, Consumer<Consumer<Rebuild>> edit)
+		{
+			Map<Integer, String> matches = new LinkedHashMap<>();
+			if (query.matches("[0-9]{1,8}"))
+			{
+				int raw = Integer.parseInt(query);
+				if (raw > 0 && raw < client.getItemCount())
+				{
+					int id = items.canonicalize(raw);
+					String name = items.getItemComposition(id).getMembersName();
+					if (name != null && !name.equalsIgnoreCase("null"))
+					{
+						matches.put(id, name);
+					}
+				}
+			}
+			else if (query.length() >= 2)
+			{
+				items.search(query).stream().limit(40).forEach(p -> matches.put(items.canonicalize(p.getId()), p.getName()));
+			}
+			Map<Integer, AsyncBufferedImage> sprites = new HashMap<>();
+			for (int id : matches.keySet())
+			{
+				sprites.computeIfAbsent(id, i -> items.getImage(i));
+			}
+			int token = generation;
+			SwingUtilities.invokeLater(() ->
+			{
+				if (active == this && generation == token)
+				{
+					dashboard.choose(matches, sprites, edit);
+				}
+			});
+		}
+	}
+}
