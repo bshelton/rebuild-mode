@@ -203,9 +203,17 @@ final class Dashboard
 		return text;
 	}
 
-	private static JScrollPane gridScroll(JPanel grid)
+	static JScrollPane gridScroll(JPanel grid)
 	{
-		JPanel body = new JPanel(new BorderLayout());
+		// Let the viewport size the cards horizontally even with long item names.
+		JPanel body = new JPanel(new BorderLayout())
+		{
+			@Override
+			public Dimension getPreferredSize()
+			{
+				return new Dimension(0, super.getPreferredSize().height);
+			}
+		};
 		body.add(grid, BorderLayout.NORTH);
 		JScrollPane scroll = new JScrollPane(body, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
 			JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);

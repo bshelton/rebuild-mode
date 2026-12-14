@@ -14,7 +14,6 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
-import javax.swing.JScrollPane;
 import javax.swing.JTextField;
 import net.runelite.client.util.AsyncBufferedImage;
 import static com.rebuildmode.Rebuild.Kind.*;
@@ -34,11 +33,7 @@ final class GoalsPanel extends JPanel
 		top.add(filter, BorderLayout.WEST);
 		top.add(Dashboard.button("Add from equipment", equipment), BorderLayout.EAST);
 		add(top, BorderLayout.NORTH);
-		JPanel list = new JPanel(new BorderLayout());
-		list.add(rows, BorderLayout.NORTH);
-		JScrollPane scroll = new JScrollPane(list, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-		scroll.getVerticalScrollBar().setUnitIncrement(28);
-		add(scroll, BorderLayout.CENTER);
+		add(Dashboard.gridScroll(rows), BorderLayout.CENTER);
 		filter.addActionListener(e -> showView(view));
 	}
 
@@ -86,11 +81,11 @@ final class GoalsPanel extends JPanel
 
 	private static void stats(JPanel table, String label, Grinds.Stats stats, long ticks)
 	{
-		table.add(new JLabel(label));
-		table.add(new JLabel(stats.kc()));
-		table.add(new JLabel(String.valueOf(stats.getDrops())));
-		table.add(new JLabel(stats.estimate()));
-		table.add(new JLabel(time(ticks)));
+		table.add(RunSetup.label(label, 13, Color.WHITE));
+		table.add(RunSetup.label(stats.kc(), 13, Color.WHITE));
+		table.add(RunSetup.label(String.valueOf(stats.getDrops()), 13, Color.WHITE));
+		table.add(RunSetup.label(stats.estimate(), 13, Color.WHITE));
+		table.add(RunSetup.label(time(ticks), 13, Color.WHITE));
 	}
 
 	private JPanel card(View v, Grinds.Goal g)
@@ -139,15 +134,18 @@ final class GoalsPanel extends JPanel
 			long target = Math.abs(g.getTarget());
 			JProgressBar progress = new JProgressBar(0, 1000);
 			progress.setValue((int) Math.min(1000, g.progress(v.balance) * 1000d / target));
-			progress.setStringPainted(true);
-			progress.setString(String.format("%,d / %s", g.progress(v.balance), g.targetText()));
+			JPanel targetLine = new JPanel(new BorderLayout(10, 0));
+			targetLine.setOpaque(false);
+			targetLine.add(RunSetup.label(String.format("%,d / %s", g.progress(v.balance), g.targetText()),
+				13, RunSetup.MINT), BorderLayout.EAST);
+			targetLine.add(progress, BorderLayout.CENTER);
 			progress.setForeground(RunSetup.MINT);
-			bottom.add(progress, BorderLayout.NORTH);
+			bottom.add(targetLine, BorderLayout.NORTH);
 		}
 		if (!g.probability().isEmpty())
 		{
-			bottom.add(new JLabel("Chance of at least one drop so far   " + g.probability()
-				+ "   •   Assumes one independent roll per kill at 1 in " + g.getRate()), BorderLayout.CENTER);
+			bottom.add(RunSetup.label("Chance of at least one drop   " + g.probability()
+				+ "   •   One independent roll per kill at 1 in " + g.getRate(), 12, RunSetup.GOLD), BorderLayout.CENTER);
 		}
 		if (!g.isCompleted())
 		{

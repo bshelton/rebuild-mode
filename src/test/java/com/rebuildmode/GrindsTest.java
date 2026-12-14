@@ -1,11 +1,14 @@
 package com.rebuildmode;
 
+import java.awt.Component;
+import java.awt.Container;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.List;
 import java.util.Map;
 import javax.swing.JButton;
 import javax.swing.JLabel;
+import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
 import net.runelite.api.EquipmentInventorySlot;
 import net.runelite.api.gameval.ItemID;
@@ -224,6 +227,39 @@ public class GrindsTest
 			DashboardTest.find(panel, JButton.class).stream().filter(b -> "Pause".equals(b.getText())).findFirst().get().doClick(0);
 			assertEquals(0, state.grind);
 			panel.showView(null);
+		});
+	}
+
+	private static void layout(Container parent)
+	{
+		parent.doLayout();
+		for (Component child : parent.getComponents())
+		{
+			if (child instanceof Container)
+			{
+				layout((Container) child);
+			}
+		}
+	}
+
+	@Test
+	public void longActivityStaysWithinNarrowViewport() throws Exception
+	{
+		state.apply(Grinds.settings(HELM, "A very long activity name with a high denominator for the displayed drop chance",
+			100, 100000, false));
+		SwingUtilities.invokeAndWait(() ->
+		{
+			GoalsPanel panel = new GoalsPanel(() -> {});
+			panel.showView(view());
+			panel.setSize(690, 320);
+			layout(panel);
+			JViewport viewport = DashboardTest.find(panel, JViewport.class).get(0);
+			assertTrue(viewport.getWidth() > 0);
+			assertEquals(viewport.getWidth(), viewport.getView().getWidth());
+			JButton remove = DashboardTest.find(panel, JButton.class).stream()
+				.filter(b -> "Remove".equals(b.getText())).findFirst().get();
+			assertTrue(remove.getWidth() > 0);
+			assertTrue(SwingUtilities.convertPoint(remove, remove.getWidth(), 0, viewport).x <= viewport.getWidth());
 		});
 	}
 
