@@ -85,6 +85,7 @@ public class RebuildModePlugin extends Plugin
 		toolbar.addNavigation(button);
 		overlays.add(session.overlay);
 		overlays.add(session.gearOverlay);
+		overlays.add(session.unlocks);
 		session.display(null, "Log in to start");
 		reload();
 	}
@@ -97,6 +98,7 @@ public class RebuildModePlugin extends Plugin
 		toolbar.removeNavigation(button);
 		overlays.remove(session.overlay);
 		overlays.remove(session.gearOverlay);
+		overlays.remove(session.unlocks);
 		session.dashboard.dispose();
 	}
 
@@ -141,6 +143,10 @@ public class RebuildModePlugin extends Plugin
 			{
 				session.publish(true);
 			}
+		}
+		if (session != null && session.ready() && !session.confirmations.isEmpty())
+		{
+			session.checkConfirmations();
 		}
 		if (session != null && session.ready() && session.state.grind != 0 && ++session.activeTicks >= 50)
 		{
@@ -308,14 +314,38 @@ public class RebuildModePlugin extends Plugin
 			return;
 		}
 		int id = items.canonicalize(raw);
-		boolean gear = restriction == GeRestriction.GEAR && Gear.matches(items, id);
-		if (restriction.blocks(session.state, type, id, gear))
+		boolean gear = Gear.matches(items, id);
+		if (!restriction.blocks(session.state, type, id, gear))
 		{
-			event.consume();
-			String name = items.getItemComposition(id).getMembersName();
-			client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "Rebuild Mode: " + name
-				+ " is locked in run " + session.state.run + ". Buy offer blocked.", null);
+			return;
 		}
+		String name = items.getItemComposition(id).getMembersName();
+		String reason = name + " is locked in run " + session.state.run + ".";
+		if (gear && "PvM rebuild".equals(session.state.rule))
+		{
+			int slot = client.getVarbitValue(VarbitID.GE_SELECTEDSLOT) - 1;
+			int quantity = client.getVarbitValue(VarbitID.GE_NEWOFFER_QUANTITY);
+			long price = client.getVarpLongValue(VarPlayerID.GE_NEWOFFER_PRICE);
+			if (session.baselineTicks == 0 && session.state.exchange.reserve(session.state, slot, raw, id, quantity, price))
+			{
+				session.confirmations.put(slot, client.getTickCount() + 10);
+				session.publish(true);
+				client.addChatMessage(ChatMessageType.GAMEMESSAGE, "",
+					String.format("Rebuild Mode: Reserved %,d eligible GP for %s. Unlocks on purchase.", quantity * price, name), null);
+				return;
+			}
+			if (quantity > 0 && price > 0 && price <= Long.MAX_VALUE / quantity && price * quantity > session.state.availableGp())
+			{
+				reason = String.format("%s needs %,d GP. You have %,d eligible GP available.",
+					name, price * quantity, session.state.availableGp());
+			}
+			else
+			{
+				reason = "Cannot verify a new offer. Wait for GE updates and use an empty slot.";
+			}
+		}
+		event.consume();
+		client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", "Rebuild Mode: " + reason + " Buy offer blocked.", null);
 	}
 
 	@Subscribe
@@ -346,6 +376,8 @@ public class RebuildModePlugin extends Plugin
 
 	private final class Session
 	{
+		final UnlockOverlay unlocks = new UnlockOverlay(RebuildModePlugin.this, config);
+		final Map<Integer, Integer> confirmations = new HashMap<>();
 		final GearOverlay gearOverlay = new GearOverlay(config);
 		ContainerTracker containers;
 		boolean dirty;
@@ -376,6 +408,14 @@ public class RebuildModePlugin extends Plugin
 
 		void display(View view, String message)
 		{
+			if (view == null || overlay.view == null || overlay.view.run != view.run)
+			{
+				unlocks.clear();
+			}
+			else if (config.unlockNotifications() && overlay.view.history.size() != view.history.size())
+			{
+				unlocks.update(overlay.view, view, items::getImage);
+			}
 			overlay.view = view;
 			gearOverlay.view = view;
 			SwingUtilities.invokeLater(() ->
@@ -515,6 +555,34 @@ public class RebuildModePlugin extends Plugin
 
 		private int baselineTicks;
 
+		// A rejected or interrupted confirmation may never produce an offer event.
+		// Re-read the slot before releasing its hold.
+		void checkConfirmations()
+		{
+			int before = state.history.size();
+			confirmations.entrySet().removeIf(entry ->
+			{
+				int slot = entry.getKey();
+				if (!state.exchange.awaiting(slot))
+				{
+					return true;
+				}
+				if (client.getTickCount() >= entry.getValue())
+				{
+					GrandExchangeOffer[] offers = client.getGrandExchangeOffers();
+					if (slot < offers.length)
+					{
+						observeOffer(slot, offers[slot], false);
+					}
+				}
+				return !state.exchange.awaiting(slot);
+			});
+			if (before != state.history.size())
+			{
+				publish(true);
+			}
+		}
+
 		void observeOffer(int slot, GrandExchangeOffer offer, boolean baseline)
 		{
 			if (offer == null || slot < 0)
@@ -526,6 +594,10 @@ public class RebuildModePlugin extends Plugin
 			if (snapshot.getState() == net.runelite.api.GrandExchangeOfferState.EMPTY
 				|| (raw > 0 && raw < client.getItemCount()))
 			{
+				if (state.grind != 0 && snapshot.buy() && snapshot.getFilled() > 0)
+				{
+					flushTicks();
+				}
 				state.exchange.observe(state, snapshot, raw == 0 ? 0 : items.canonicalize(raw), baseline);
 			}
 		}
@@ -544,6 +616,7 @@ public class RebuildModePlugin extends Plugin
 		void resetSession()
 		{
 			activeTicks = 0;
+			confirmations.clear();
 			state.grinds.newSession();
 			baselineTicks = 3;
 			loot = new LootSession();

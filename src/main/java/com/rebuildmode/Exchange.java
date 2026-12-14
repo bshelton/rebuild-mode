@@ -70,6 +70,7 @@ final class Exchange
 		int quantity;
 		long amount;
 		long observedAt;
+		boolean debitOnly;
 		@lombok.With long budget;
 		@lombok.With String exclusion;
 
@@ -79,21 +80,101 @@ final class Exchange
 		}
 	}
 
+	@Value
+	private static class Reservation
+	{
+		int canonical;
+		Snapshot order;
+		@lombok.With boolean revoked;
+
+		long held()
+		{
+			return Math.multiplyExact(order.price, order.total - order.filled);
+		}
+
+		boolean matches(Snapshot next, int id)
+		{
+			if (canonical != id || !next.follows(order) || next.filled > next.total)
+			{
+				return false;
+			}
+			long cost = next.amount - order.amount;
+			int units = next.filled - order.filled;
+			return units == 0 ? cost == 0 : cost >= units && cost <= order.price * units;
+		}
+	}
+
+	private final Map<Integer, Reservation> reservations = new HashMap<>();
 	private final Map<Integer, Snapshot> slots = new HashMap<>();
 	private final Map<Integer, String> uncertain = new HashMap<>();
 	final Map<String, Fill> pending = new LinkedHashMap<>();
 
+	long reserved()
+	{
+		long total = 0;
+		for (Reservation order : reservations.values())
+		{
+			total = Math.addExact(total, order.held());
+		}
+		return total;
+	}
+
+	boolean awaiting(int slot)
+	{
+		return reservations.containsKey(slot) && slots.get(slot).state == EMPTY;
+	}
+
+	boolean canFund(Rebuild state, int slot, int id, int quantity, long price)
+	{
+		Snapshot old = slots.get(slot);
+		return state.run > 0 && "PvM rebuild".equals(state.rule) && id > 0 && !state.unlocked(id)
+			&& id != ItemID.OSRS_BOND && id != ItemID.BOUGHT_OSRS_BOND
+			&& old != null && old.state == EMPTY && !reservations.containsKey(slot)
+			&& quantity > 0 && price > 0 && price <= state.availableGp() / quantity;
+	}
+
+	boolean reserve(Rebuild state, int slot, int raw, int id, int quantity, long price)
+	{
+		if (raw <= 0 || !canFund(state, slot, id, quantity, price))
+		{
+			return false;
+		}
+		Snapshot order = new Snapshot(slot, BUYING, raw, quantity, price, 0, 0);
+		state.apply(new Rebuild.Event(System.currentTimeMillis(), GE_RESERVE, id, raw, 0, order.key(),
+			"Slot " + (slot + 1) + " • Hold " + (price * quantity) + " GP for " + quantity + " × " + price));
+		return true;
+	}
+
+	void hold(Rebuild state, Rebuild.Event event)
+	{
+		Snapshot order = Snapshot.decode(event);
+		require(order.state == BUYING && order.filled == 0 && order.amount == 0
+			&& canFund(state, order.slot, event.id, order.total, order.price));
+		reservations.put(order.slot, new Reservation(event.id, order, false));
+	}
+
 	void observe(Rebuild state, Snapshot next, int canonical, boolean baseline)
 	{
 		Snapshot old = slots.get(next.slot);
-		if (state.run == 0 || (next.equals(old) && (!baseline || next.state == EMPTY
+		Reservation order = reservations.get(next.slot);
+		boolean release = order != null && next.state == EMPTY;
+		if (state.run == 0 || (!release && next.equals(old) && (order != null || !baseline || next.state == EMPTY
 			|| !uncertain.get(next.slot).isEmpty())))
 		{
 			return;
 		}
+		boolean funded = !baseline && order != null && order.matches(next, canonical);
+		String ref = "GE-" + state.history.size();
 		String note = "Slot " + (next.slot + 1) + " • " + next.state + " • " + next.filled + "/" + next.total;
 		state.apply(new Rebuild.Event(System.currentTimeMillis(), baseline ? GE_BASELINE : GE_UPDATE,
 			canonical, next.id, next.amount, next.key(), note));
+		Fill fill = pending.get(ref);
+		if (funded && fill != null && !fill.isAmbiguous() && fill.amount <= state.availableGp())
+		{
+			state.apply(Rebuild.Event.action(GE_BUY, canonical, fill.amount, ref,
+				"Funded GE purchase • Slot " + (next.slot + 1) + " • " + fill.quantity + " × item #" + canonical
+					+ (fill.debitOnly ? " • Manual re-lock preserved" : "")));
+		}
 	}
 
 	void record(Rebuild.Event e, int index, long balance)
@@ -101,10 +182,20 @@ final class Exchange
 		Snapshot next = Snapshot.decode(e);
 		Snapshot old = slots.put(next.slot, next);
 		boolean continued = next.follows(old);
+		Reservation order = reservations.remove(next.slot);
+		boolean mismatch = order != null && !order.matches(next, e.id);
+		if (order != null && !mismatch && e.kind == GE_UPDATE && next.state == BUYING && next.filled < next.total)
+		{
+			reservations.put(next.slot, new Reservation(e.id, next, order.revoked));
+		}
 		String reason = "";
 		if (next.state != EMPTY)
 		{
-			if (e.kind == GE_BASELINE || old == null)
+			if (mismatch)
+			{
+				reason = "Offer differs from the funded confirmation.";
+			}
+			else if (e.kind == GE_BASELINE || old == null)
 			{
 				reason = "Offer already present when tracking began or resumed.";
 			}
@@ -131,7 +222,8 @@ final class Exchange
 			{
 				reason = "No positive transaction amount could be verified.";
 			}
-			pending.put(ref, new Fill(ref, next.slot, e.id, next.buy(), quantity, amount, e.time, balance, reason));
+			pending.put(ref, new Fill(ref, next.slot, e.id, next.buy(), quantity, amount, e.time,
+				order != null && order.revoked, balance, reason));
 		}
 	}
 
@@ -144,6 +236,7 @@ final class Exchange
 
 	void revoked(int id)
 	{
+		reservations.replaceAll((slot, order) -> order.canonical == id ? order.withRevoked(true) : order);
 		pending.replaceAll((ref, fill) -> fill.buy && fill.id == id ? fill.withExclusion("Manually re-locked after this purchase.") : fill);
 	}
 
@@ -183,11 +276,11 @@ final class Exchange
 			if (e.kind == GE_BUY)
 			{
 				require(fill.buy && e.amount == fill.amount && fill.budget >= e.amount
-					&& state.balance >= e.amount && state.rule.equals("PvM rebuild"));
+					&& state.availableGp() >= e.amount && state.rule.equals("PvM rebuild"));
 				spent(e.amount);
 				state.balance -= e.amount;
 				state.catalog.add(e.id);
-				if (!state.unlocked(e.id))
+				if (!fill.debitOnly && !state.unlocked(e.id))
 				{
 					state.permissions.put(e.id, e);
 				}

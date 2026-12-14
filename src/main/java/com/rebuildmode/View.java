@@ -15,6 +15,7 @@ final class View
 	final String progress;
 	final String gp;
 	final long balance;
+	final long reserved;
 	final List<Exchange.Fill> fills;
 	final String loot;
 	final int grind;
@@ -52,9 +53,10 @@ final class View
 		rule = state.rule;
 		catalog = List.copyOf(state.catalog);
 		progress = catalog.stream().filter(state::unlocked).count() + " / " + catalog.size();
-		balance = state.balance;
+		balance = state.availableGp();
+		reserved = state.exchange.reserved();
 		fills = List.copyOf(state.exchange.pending.values());
-		gp = String.format("%,d", state.balance);
+		gp = String.format("%,d", balance);
 		loot = session.estimate();
 		grind = state.grind;
 		queue = state.grinds.snapshot(state);

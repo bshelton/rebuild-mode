@@ -82,6 +82,7 @@ final class Dashboard
 		search.requestFocusInWindow();
 	});
 	private final JTextArea history = area();
+	private final JLabel reserved = new JLabel();
 	private final FinanceReview transactions = new FinanceReview();
 	private final JTextArea ledger = area();
 	private View view;
@@ -150,6 +151,7 @@ final class Dashboard
 		JPanel finances = row();
 		finances.add(button("Adjust eligible GP", this::adjust));
 		finances.add(moneyFilter);
+		finances.add(reserved);
 		moneyFilter.addActionListener(e -> refreshHistory());
 		JPanel financeHeader = new JPanel(new BorderLayout(0, 8));
 		financeHeader.add(finances, BorderLayout.NORTH);
@@ -340,6 +342,7 @@ final class Dashboard
 			&& previous.history.get(view.history.size() - 1) == view.history.get(view.history.size() - 1);
 		if (!unchanged)
 		{
+			reserved.setText(ready && view.reserved > 0 ? String.format("%,d GP reserved for GE offers", view.reserved) : "");
 			transactions.updateView(view);
 			tabs.setTitleAt(2, ready && !view.fills.isEmpty() ? "Finances (" + view.fills.size() + ")" : "Finances");
 		}
@@ -640,7 +643,8 @@ final class Dashboard
 		}
 		Object[] message = {
 			"End run " + current.run + " for " + current.player + " and return to setup?",
-			"This clears active unlocks, goals, pending reviews and " + current.gp + " eligible GP.",
+			"This clears active unlocks, goals, pending reviews and " + current.gp + " available GP.",
+			"Any GP holds will be cleared. Open GE offers remain in the game.",
 			"History stays available. Your in-game items, coins and existing GE offers are unchanged."
 		};
 		if (JOptionPane.showOptionDialog(frame, message, "Clear current run?",

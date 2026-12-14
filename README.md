@@ -40,6 +40,10 @@ Time measures logged-in game ticks while the grind is selected, including idle t
 
 Combine text, unlock status, goal, slot, style and ownership filters on **Equipment**. A positive attack or damage bonus qualifies an item for that style. Hybrid gear can appear in several styles. **Seen** uses the latest inventory, equipment and bank observations. **Absent** requires all three containers to have been observed. **Unknown** covers incomplete evidence. The bank snapshot can become stale until you open it again.
 
+## Unlock notifications
+
+A new permission shows a four-second **Item unlocked** banner at the top of the game with the item sprite, name and source. A reviewed pickup shows the NPC, a quest grant shows the quest, and a funded purchase shows the actual GP paid for that fill. Batch quest grants share one notification. Starting items, login, previously unlocked items and unconfirmed drops do not trigger the banner. Toggle **Rebuild Mode → Unlock notifications** independently of the progress overlay.
+
 ## M2 gear markers and ownership
 
 Locked gear has a red lock. Unlocked gear keeps its original sprite. A gold border identifies goals in either state. Bank, inventory and equipment markers have independent switches in RuneLite settings.
@@ -72,10 +76,11 @@ The initial [reward mapping](src/main/java/com/rebuildmode/QuestReward.java) cov
 **Finances** can filter the ledger by credits, debits, manual entries and GE transactions. The review queue shows the slot, direction, new quantity and reported GP for each pending fill. Select a fill and choose **Review** or **Dismiss**. Dismissal leaves the ledger alone. Manual corrections require a reason and remain separate in History.
 
 - **Sales** require enough remaining confirmed pickups observed by the fill time. Confirm that the entire fill came from eligible loot and enter the collected net proceeds after tax for that fill only. The ledger consumes the oldest matching lots first. Dismiss mixed or prior stock. The client cannot identify individual copies.
-- **Purchases** require PvM rebuild mode and confirmation of collection at the reported cost. Funding debits the whole fill and grants permission in one journal event. The eligible balance at observation caps the budget. Debits reduce every outstanding budget and later income cannot restore it. Open offers do not reserve GP. Review order determines which competing fills qualify. A subsequent manual re-lock prevents an older purchase from granting permission.
-- The existing **GE buy restriction** still applies independently. By default it prevents placing locked gear orders even with eligible GP. A funded unlock requires an observed purchase allowed by the chosen restriction. The plugin never changes this setting for you.
+- **Funded gear** in PvM rebuild can pass the active GE guard when available eligible GP covers the entire new offer. The plugin reserves quantity × unit price for that slot. A matching live purchase fill debits the actual cost and unlocks the item immediately, even on a partial fill. The game still handles collection. Price improvements and cancellations release unused GP. A subsequent re-lock keeps the remaining funds reserved and prevents later fills on that order from granting permission again.
+- **Available GP** excludes holds. Finances shows the reserved amount. For example, with 1,000 GP, bidding 400 each for two helmets leaves 200 available. Buying the first for 350 leaves 250 available and 400 reserved. Cancelling the rest returns availability to 650.
+- **Other purchases** still use the review queue. Confirm collection and actual cost before funding an eligible purchase. Prior debits reduce the budget for other pending fills. Income received later cannot retroactively fund them.
 
-The [RuneLite offer API](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/GrandExchangeOffer.html) exposes cumulative quantity and spending. The plugin takes a baseline after three game ticks, persists slot snapshots in the run journal, and processes [offer changes](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/events/GrandExchangeOfferChanged.html) as deltas. Partial fills survive cancellation. An observed empty slot permits reuse. Existing, discontinuous, offline and bond fills are excluded from settlement when detected. The API provides no durable offer ID, proof of collection or guaranteed net proceeds. Missed transitions, login timing and identical replacements can be ambiguous. No automatic credits or purchase unlocks are issued. These decisions require your review.
+The [RuneLite offer API](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/GrandExchangeOffer.html) exposes cumulative quantity and spending. The plugin takes a baseline after three game ticks, persists slot snapshots in the run journal, and processes [offer changes](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/events/GrandExchangeOfferChanged.html) as deltas. Partial fills survive cancellation. An observed empty slot permits reuse. Existing, discontinuous, offline and bond fills are excluded from settlement when detected. The API provides no durable offer ID, proof of collection or guaranteed net proceeds. Missed transitions, login timing and identical replacements can be ambiguous. Automatic purchase grants require a reserved order with the same slot, item, quantity and limit price, plus a positive, consistent increase in purchased quantity and cost. Sale credits still require review.
 
 ## Choosing a mode
 
@@ -83,7 +88,7 @@ Both modes start with your selected items and allow confirmed drops and manual o
 
 | Mode | Can eligible GP unlock new gear? |
 | --- | --- |
-| PvM rebuild | Yes, after reviewing a qualifying GE purchase in Finances |
+| PvM rebuild | Yes, on a matching funded GE fill or a qualifying reviewed purchase |
 | Drop only | No |
 
 ## Clearing a run
@@ -101,9 +106,9 @@ In RuneLite settings open **Rebuild Mode → GE buy restriction**. The scope app
 | Every locked item | Require an unlock for all items, including supplies. |
 | Off | Leave GE clicks unchanged. |
 
-An unlock permits the purchase. Eligible GP alone never grants permission. For an item outside Equipment, use **Track another item**, then review the item and unlock it if appropriate.
+The table describes the scope of the guard. **PvM rebuild** allows the funded gear exception above for locked gear in that scope. **Drop only** always blocks the covered locked items. An unlocked item passes through without an automatic debit. With the guard off, purchases remain available for manual review. New reservations require a verified empty slot. For a different price or quantity, cancel and collect the previous offer first. If no offer appears after ten ticks, the plugin rechecks the slot and releases the hold if empty.
 
-This is a local guard on the standard GE confirmation widget. It consumes the buy click and displays a game message. It never places, modifies or cancels offers. Sales, collection and existing offers are unaffected. It cannot prevent purchases outside this client, before a run is loaded or through any path that bypasses that widget. Live GE behavior and Plugin Hub acceptance remain unverified.
+This is a local guard on the standard GE confirmation widget. It cancels a blocked click and explains why in game chat. It never places, modifies or cancels offers. Sales, collection and existing offers are unaffected. It cannot prevent purchases outside this client, before a run is loaded or through any path that bypasses that widget. Live GE behavior and Plugin Hub acceptance remain unverified.
 
 ## Starting permissions
 

@@ -15,7 +15,7 @@ final class Rebuild
 	{
 		START, CLEAR, TRACK, STARTER, BANK_IMPORT, COLLECTION_LOG_IMPORT, MANUAL_UNLOCK, REVOKE, PENDING, CONFIRM_DROP, DISMISS,
 		GOAL, GRIND, PAUSE, REMOVE_GOAL, ADJUST_GP, LOOT, PICKUP, REMOVE_LOOT,
-		GE_BASELINE, GE_UPDATE, GE_IGNORE, GE_SELL, GE_BUY, CREDIT_COINS, QUEST_REWARD,
+		GE_RESERVE, GE_BASELINE, GE_UPDATE, GE_IGNORE, GE_SELL, GE_BUY, CREDIT_COINS, QUEST_REWARD,
 		GOAL_SETTINGS, COMPLETE_GOAL, PRIORITIZE, GRIND_LOOT, ACTIVE_TICKS, BOSS_KC, RESET_GRIND_SESSION
 	}
 
@@ -71,6 +71,11 @@ final class Rebuild
 	{
 		catalog.clear();
 		catalog.addAll(Gear.STARTING_CATALOG);
+	}
+
+	long availableGp()
+	{
+		return balance - exchange.reserved();
 	}
 
 	boolean unlocked(int id)
@@ -140,6 +145,12 @@ final class Rebuild
 		if (e.kind == Kind.BOSS_KC)
 		{
 			grinds.apply(this, e);
+			history.add(e);
+			return;
+		}
+		if (e.kind == Kind.GE_RESERVE)
+		{
+			exchange.hold(this, e);
 			history.add(e);
 			return;
 		}
@@ -281,7 +292,7 @@ final class Rebuild
 			case ADJUST_GP:
 				require(e.amount != 0 && !e.note.isBlank());
 				long next = Math.addExact(balance, e.amount);
-				require(next >= 0);
+				require(next >= exchange.reserved());
 				if (e.amount < 0)
 				{
 					exchange.spent(-e.amount);

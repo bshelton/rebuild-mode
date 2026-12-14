@@ -15,6 +15,13 @@ public interface RebuildModeConfig extends Config
 		return true;
 	}
 
+	@ConfigItem(keyName = "unlockNotifications", name = "Unlock notifications",
+		description = "Briefly show new item permissions, including the item sprite and unlock source.")
+	default boolean unlockNotifications()
+	{
+		return true;
+	}
+
 	@ConfigItem(keyName = "compact", name = "Compact overlay", description = "Hide GP and session estimates")
 	default boolean compact()
 	{
@@ -22,7 +29,7 @@ public interface RebuildModeConfig extends Config
 	}
 
 	@ConfigItem(keyName = "geRestriction", name = "GE buy restriction",
-		description = "Block buy confirmations during a run. Gear includes wearable items outside the dashboard, excluding the ammo slot.")
+		description = "Block locked purchases. PvM rebuild allows new gear offers covered by available eligible GP.")
 	default GeRestriction geRestriction()
 	{
 		return GeRestriction.GEAR;

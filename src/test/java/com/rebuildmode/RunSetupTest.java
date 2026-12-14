@@ -44,7 +44,7 @@ public class RunSetupTest
 			assertEquals(2, modes.size());
 			assertEquals("PvM rebuild", modes.get(0).getActionCommand());
 			assertTrue(modes.get(0).isSelected());
-			assertTrue(modes.get(0).getText().contains("reviewed GE buys"));
+			assertTrue(modes.get(0).getText().contains("GE buys"));
 			JTextField gp = DashboardTest.find(setup, JTextField.class).get(0);
 			gp.setText("1m");
 			SetupTable table = DashboardTest.find(setup, SetupTable.class).get(0);
@@ -59,7 +59,7 @@ public class RunSetupTest
 			assertEquals(true, table.getValueAt(0, 0));
 			modes.get(0).doClick(0);
 			assertTrue(DashboardTest.find(setup, JLabel.class).stream()
-				.anyMatch(l -> "Review funded GE purchases in Finances.".equals(l.getText())));
+				.anyMatch(l -> "Funded gear unlocks when the GE purchase fills.".equals(l.getText())));
 		});
 	}
 

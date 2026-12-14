@@ -30,7 +30,7 @@ Based on the [official template](https://github.com/runelite/example-plugin/tree
 
 ## Verification
 
-The Gradle build and 73 automated tests passed, including goal replay, KC deduplication, session reset, equipment filters, probability, quest grants and re-locks, partial GE fills, concurrent budgets, stale reviews, coin credits, equip click filtering and cancellation, item menu choices, override replay, marker drawing and toggles, cooldowns, partial pickups, repeat observations, quantity removal, stale drops, switching modes without losing draft choices, GE policy and confirmation routing, run clearing and reload, draft selection across sources, exclusion rules, grouped GP amounts, import provenance and journal reload. Coverage includes two account keys, two runs, stale and repeated observations, reviewed grants, manual revocations, estimation, ledger bounds, missing prices and sprites, JSON replay and invalid data, goals, dashboard filtering and overlay rendering. Tests use synthetic data and in-memory JSON. They do not prove game behavior or filesystem durability.
+The Gradle build and 83 automated tests passed, including reservation accounting, partial fills, banner rendering and expiry, goal replay, KC deduplication, session reset, equipment filters, probability, quest grants and re-locks, partial GE fills, concurrent budgets, stale reviews, coin credits, equip click filtering and cancellation, item menu choices, override replay, marker drawing and toggles, cooldowns, partial pickups, repeat observations, quantity removal, stale drops, switching modes without losing draft choices, GE policy and confirmation routing, run clearing and reload, draft selection across sources, exclusion rules, grouped GP amounts, import provenance and journal reload. Coverage includes two account keys, two runs, stale and repeated observations, reviewed grants, manual revocations, estimation, ledger bounds, missing prices and sprites, JSON replay and invalid data, goals, dashboard filtering and overlay rendering. Tests use synthetic data and in-memory JSON. They do not prove game behavior or filesystem durability.
 
 The M3 development client initialized and registered the plugin and GE listener. Startup alone does not verify gameplay. Automated UI checks use synthetic data. No game input is automated.
 
@@ -64,6 +64,11 @@ The M3 development client initialized and registered the plugin and GE listener.
 - [ ] Start a named boss goal. Verify the first [game message](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/events/ChatMessage.html) adds one kill, a multi-stack drop adds one loot event and the overlay agrees. Test a nonmatching source, pause, world hop and session reset.
 - [ ] Check prioritization, progress bars, optional rate and auto-completion. Repeat a completed goal and check its older totals. Confirm the equipment ownership filter distinguishes unknown from absent before the bank is opened.
 - [ ] Confirm the GE review explains exclusions and preserves the dismissal in History. Compare filtered ledger totals to actual confirmed fills.
+
+- [ ] With a locked gear item in PvM mode, compare the in-game offer quantity and price with the reservation and actual debit. Check all GE slots, a rejected order, a partial fill, cancellation and a second offer. Confirm Drop only still blocks the purchase.
+- [ ] Check a confirmed NPC pickup, manual unlock, quest grant and funded purchase for a single banner with the correct sprite and source. Confirm disabling notifications leaves the progress overlay intact.
+
+The GE adapter reads GE_SELECTEDSLOT (one-based), GE_NEWOFFER_QUANTITY and GE_NEWOFFER_PRICE via the long varp API at confirmation. GE_RESERVE records the offer limit. Matching live GE_UPDATE and GE_BUY events are saved together. A confirmed fill establishes acquisition for this rule, independently of when the player collects it. The adapter never submits game actions. Verify the widget and variable mapping after client updates.
 
 ## Plugin Hub release checklist
 
