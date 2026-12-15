@@ -88,6 +88,23 @@ public class ProfileSyncTest
 	}
 
 	@Test
+	public void uncompressedBudgetCountsUtf8BytesEvenWhenNotesCompressWell() throws IOException
+	{
+		Rebuild local = start();
+		String note = "é".repeat(2 * 1024 * 1024);
+		adjustWithNote(local, note);
+		assertEquals(124, ProfileSync.unpack(KEY, pack(local)).balance);
+		adjustWithNote(local, note);
+		assertNull(pack(local));
+		assertEquals(125, local.balance);
+	}
+
+	private static void adjustWithNote(Rebuild state, String note)
+	{
+		state.apply(Rebuild.Event.action(Rebuild.Kind.ADJUST_GP, 0, 1, "", note));
+	}
+
+	@Test
 	public void oversizedHistoryIsNeverTruncated() throws IOException
 	{
 		Rebuild local = start();

@@ -1,8 +1,8 @@
 package com.rebuildmode;
 
-import com.google.common.io.CountingOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.StringReader;
@@ -174,12 +174,13 @@ final class ProfileSync
 	static String pack(String profile, List<Rebuild.Event> events) throws IOException
 	{
 		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-		CountingOutputStream json = new CountingOutputStream(new GZIPOutputStream(bytes));
+		// Count UTF-8 bytes before compression without buffering a second copy of the journal.
+		DataOutputStream json = new DataOutputStream(new GZIPOutputStream(bytes));
 		try (var writer = new OutputStreamWriter(json, StandardCharsets.UTF_8))
 		{
 			ProfileStore.encode(writer, profile, events);
 		}
-		return json.getCount() > MAX_JSON || bytes.size() > MAX_VALUE * 3 / 4
+		return json.size() > MAX_JSON || bytes.size() > MAX_VALUE * 3 / 4
 			? null : Base64.getEncoder().encodeToString(bytes.toByteArray());
 	}
 
