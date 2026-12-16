@@ -193,9 +193,11 @@ final class GoalsPanel extends JPanel
 	{
 		return Dashboard.button(label, () ->
 		{
-			if ((kind == COMPLETE_GOAL || kind == REMOVE_GOAL || kind == RESET_GRIND_SESSION) && JOptionPane.showConfirmDialog(this,
-				kind == RESET_GRIND_SESSION ? "Reset this goal’s session counters? Since-start totals stay intact."
-					: label + " " + v.name(goal.getId()) + "?", label + " goal", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION)
+			if ((kind == COMPLETE_GOAL || kind == REMOVE_GOAL || kind == RESET_GRIND_SESSION) && JOptionPane.showOptionDialog(this,
+				new ChangeCard(v, goal.getId(), v.name(goal.getId()), kind == RESET_GRIND_SESSION
+					? "Reset session only   ·   Total progress stays" : goal.getTotal().kc() + " KC   ·   " + goal.getTotal().estimate() + " loot"),
+				label + " goal", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null,
+				new String[]{label, "Cancel"}, "Cancel") != 0)
 			{
 				return;
 			}
@@ -219,10 +221,10 @@ final class GoalsPanel extends JPanel
 		JTextField amount = new JTextField(g.getTarget() == 0 ? "" : String.valueOf(Math.abs(g.getTarget())));
 		JTextField rate = new JTextField(g.getRate() == 0 ? "" : String.valueOf(g.getRate()));
 		JCheckBox auto = new JCheckBox("Complete when unlocked", g.isAuto());
-		Object[] fields = {"NPC or boss name | leave blank for all activities", source,
-			"KC counts only listed drop sources. A name also filters loot.",
+		Object[] fields = {new ChangeCard(v, g.getId(), v.name(g.getId()), g.getTotal().kc() + " KC"),
+			"Source (blank for all)", source,
 			"Progress target", mode, "Target amount", amount, auto,
-			"Optional drop chance | 1 in N, only for one independent roll per kill", rate};
+			"Drop chance · 1 in (optional)", rate};
 		while (JOptionPane.showConfirmDialog(this, fields, "Edit " + v.name(g.getId()),
 			JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION)
 		{

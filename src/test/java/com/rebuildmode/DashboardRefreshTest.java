@@ -3,6 +3,7 @@ package com.rebuildmode;
 import java.util.List;
 import java.util.Map;
 import javax.swing.JButton;
+import javax.swing.JLabel;
 import javax.swing.JComboBox;
 import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
@@ -66,25 +67,82 @@ public class DashboardRefreshTest
 		assertEquals(3, queue.claim().size());
 	}
 
+	private static String labels(JPanel panel)
+	{
+		return find(panel, JLabel.class).stream().map(JLabel::getText).collect(java.util.stream.Collectors.joining(" "));
+	}
+
 	@Test
-	public void identicalPartialFillsKeepDistinctSelectionsAcrossBudgetChanges() throws Exception
+	public void noQueueOrPromptsForUnfundedOrUnverifiedFills() throws Exception
 	{
 		state.start("PvM rebuild", List.of(), 100);
 		state.exchange.observe(state, new Exchange.Snapshot(0, EMPTY, 0, 0, 0, 0, 0), 0, true);
 		state.exchange.observe(state, new Exchange.Snapshot(0, BUYING, id, 2, 10, 1, 10), id, false);
 		state.exchange.observe(state, new Exchange.Snapshot(0, BOUGHT, id, 2, 10, 2, 20), id, false);
+		assertTrue(state.exchange.pending.isEmpty());
+		assertEquals(100, state.balance);
 		SwingUtilities.invokeAndWait(() ->
 		{
-			FinanceReview panel = new FinanceReview();
-			panel.updateView(view());
-			JComboBox<?> box = find(panel, JComboBox.class).get(0);
-			assertNotEquals(box.getItemAt(0), box.getItemAt(1));
-			box.setSelectedIndex(1);
-			state.apply(Rebuild.Event.action(ADJUST_GP, 0, -5, "", "Expense"));
-			panel.updateView(view());
-			assertEquals(1, box.getSelectedIndex());
-			panel.updateView(null);
-			assertFalse(box.isVisible());
+			Dashboard dashboard = new Dashboard(null);
+			dashboard.update(view(), "");
+			JTabbedPane tabs = find(dashboard.content(), JTabbedPane.class).get(0);
+			tabs.setSelectedIndex(2);
+			JPanel finance = (JPanel) tabs.getComponentAt(2);
+			assertEquals("Finances", tabs.getTitleAt(2));
+			assertFalse(labels(finance).contains("Slot"));
+			assertFalse(find(finance, JButton.class).stream().anyMatch(b ->
+				"Review".equals(b.getText()) || "Dismiss".equals(b.getText())));
+		});
+	}
+
+	@Test
+	public void collectedSplitSaleShowsOnePayoutWithNoSlotNumbers() throws Exception
+	{
+		state.start("PvM rebuild", List.of(), 100);
+		state.observe(Rebuild.Event.action(LOOT, id, 2, "helm", "Boss"));
+		state.confirmPickup("helm", 2);
+		state.exchange.observe(state, new Exchange.Snapshot(0, EMPTY, 0, 0, 0, 0, 0), 0, true);
+		state.exchange.observe(state, new Exchange.Snapshot(0, SELLING, id, 2, 100, 1, 100), id, false);
+		state.exchange.observe(state, new Exchange.Snapshot(0, SOLD, id, 2, 100, 2, 200), id, false);
+		state.exchange.payout(0, 196);
+		state.exchange.observe(state, new Exchange.Snapshot(0, EMPTY, 0, 0, 0, 0, 0), 0, false);
+		SwingUtilities.invokeAndWait(() ->
+		{
+			WalletLedger ledger = new WalletLedger();
+			ledger.showView(view(), 4);
+			assertTrue(labels(ledger).contains("Sold Rune full helm"));
+			assertTrue(labels(ledger).contains("+196 GP"));
+			assertFalse(labels(ledger).contains("GE-"));
+			assertFalse(labels(ledger).contains("Slot"));
+		});
+	}
+
+	@Test
+	public void walletPreviewShowsChangeWithoutPostingIt() throws Exception
+	{
+		state.start("PvM rebuild", List.of(), 500);
+		SwingUtilities.invokeAndWait(() ->
+		{
+			JTextField amount = new JTextField();
+			ChangeCard card = ChangeCard.wallet(view(), amount, false);
+			amount.setText("150");
+			assertTrue(labels(card).contains("350 GP"));
+			amount.setText("1m");
+			assertTrue(labels(card).contains("Check amount"));
+			assertEquals(500, state.balance);
+		});
+	}
+
+	@Test
+	public void initialRunStartsWithoutSecondConfirmation() throws Exception
+	{
+		SwingUtilities.invokeAndWait(() ->
+		{
+			RunSetup setup = new RunSetup(view());
+			find(setup, JTextField.class).get(0).setText("1m");
+			find(setup, JButton.class).stream().filter(b -> b.getText().equals("Start run")).findFirst().get().doClick(0);
+			assertEquals(1000000, state.balance);
+			assertEquals(1, state.run);
 		});
 	}
 
@@ -102,23 +160,23 @@ public class DashboardRefreshTest
 			JTabbedPane tabs = find(dashboard.content(), JTabbedPane.class).get(0);
 			tabs.setSelectedIndex(2);
 			JPanel finance = (JPanel) tabs.getComponentAt(2);
-			JTextArea ledger = find(finance, JTextArea.class).get(0);
+			WalletLedger ledger = find(finance, WalletLedger.class).get(0);
 			JComboBox<?> selector = find(finance, JComboBox.class).stream()
 				.filter(box -> "Ledger entries".equals(box.getAccessibleContext().getAccessibleName())).findFirst().get();
 			assertEquals(750, view().balance);
 			assertEquals(300, view().savedGp);
 			selector.setSelectedItem("Income");
-			assertTrue(ledger.getText().contains("Fishing"));
-			assertFalse(ledger.getText().contains("Boots"));
+			assertTrue(labels(ledger).contains("Fishing"));
+			assertFalse(labels(ledger).contains("Boots"));
 			selector.setSelectedItem("Spending");
-			assertEquals("No matching entries.", ledger.getText());
+			assertTrue(labels(ledger).contains("No matching entries."));
 			selector.setSelectedItem("Savings");
-			assertEquals(2, ledger.getText().lines().count());
+			assertEquals(2, find(ledger, JLabel.class).stream().filter(l -> l.getText().contains("Boots")).count());
 			state.start("Drop only", List.of(), 0);
 			dashboard.update(view(), "");
 			assertFalse(tabs.isEnabledAt(2));
 			assertEquals("Loot", tabs.getTitleAt(1));
-			assertTrue(ledger.getText().isBlank());
+			assertFalse(labels(ledger).contains("Boots"));
 		});
 	}
 
@@ -127,7 +185,7 @@ public class DashboardRefreshTest
 	{
 		state.start("PvM rebuild", List.of(), 0);
 		state.apply(Rebuild.Event.action(ADJUST_GP, 0, 100, "", "Old credit"));
-		state.start("Drop only", List.of(), 0);
+		state.start("PvM rebuild", List.of(), 0);
 		for (int i = 0; i < 110; i++)
 		{
 			state.observe(Rebuild.Event.action(LOOT, id, 1, "loot" + i, "Boss " + i));
@@ -150,7 +208,7 @@ public class DashboardRefreshTest
 			state.apply(Rebuild.Event.action(ADJUST_GP, 0, 77, "", "Fresh credit"));
 			dashboard.update(view(), "");
 			tabs.setSelectedIndex(2);
-			String ledger = find((JPanel) tabs.getComponentAt(2), JTextArea.class).get(0).getText();
+			String ledger = labels((JPanel) tabs.getComponentAt(2));
 			assertTrue(ledger.contains("Fresh credit"));
 			assertFalse(ledger.contains("Old credit"));
 			dashboard.update(null, "Logged out");

@@ -7,7 +7,7 @@ Switching computers? [Check how to sync an existing run](../README.md#continue-o
 ## Getting started
 
 1. Log in, select the gold lock with a green arrow in the RuneLite toolbar and click **Open dashboard**. Enable RuneLite's **Loot Tracker** if you want NPC drop observations.
-2. Click **Start run**. A run is one rebuild attempt with no time limit. Choose a rule and, for PvM, starting GP (default 0). Choose any starting permissions using the steps below. Click **Review run**, then **Start run** to confirm. Starting another run archives the previous history and starts fresh. Your bank and RuneLite loot history stay intact.
+2. Click **Start run**. A run is one rebuild attempt with no time limit. Choose a rule and, for PvM, starting GP (default 0). Choose any starting permissions using the steps below. Select **Start run**. If you already have a run, confirm that you want to archive it. Starting another run archives the previous history and starts fresh. Your bank and RuneLite loot history stay intact.
 3. Search **Equipment** or use **Track another item**. Name lookup uses RuneLite's priced item list and shows up to 40 results. Use a numeric item ID for other items. Tracking an item leaves it locked. Use the card to add a goal, select a current grind, or confirm a manual unlock or re-lock with an optional note.
 4. **Loot** shows matched pickups from the run and session estimates for drops and pickups. Leaving items behind requires no action.
 5. In **PvM rebuild**, open **Finances** for the wallet, savings and GE transactions. **History** searches every run, newest first. Use **Older** and **Newer** to browse 100 matches per page.
@@ -58,7 +58,7 @@ Equipment cards show last-observed inventory, worn and bank quantities for this 
 3. There is no drop confirmation queue. Earlier history stays intact and old unconfirmed drops receive no retroactive credit. A missed unlock can be corrected through the right-click menu.
 4. Search **Loot** by item, ID or source. In PvM, **Remove quantity** records losses or consumption without changing GP. Remaining quantities help attribute GE sales and can differ from what is in your bank.
 
-Matched coin pickups immediately credit the PvM wallet once. Non-coin pickups only earn GP when sold. Use **Credit coins** only for an older uncredited coin lot. If an unmatched sale needs a manual entry, dismiss the sale first to avoid double counting.
+Matched coin pickups immediately credit the PvM wallet once. Non-coin pickups only earn GP when sold. Use **Credit coins** only for an older uncredited coin lot.
 
 ## Achievement diary gear
 
@@ -88,16 +88,15 @@ If a Slayer task drops 2m, you collect 1m and use 150k of supplies, estimated pr
 - **Ammunition and runes** count small stack decreases while targeting an NPC. Rune pouch quantities are included. Charged weapons, stored ammunition, indirect damage and spells without an NPC target can be missed.
 - **Partial** means some items had missing prices or values that could not be counted. Skipped pickups, banked rewards and unobserved supplies can also affect the estimate.
 
-### Transaction review
+### Automatic GE transactions
 
-**Finances** can filter the ledger by credits, debits, manual entries and GE transactions. The review queue shows the slot, direction, new quantity and reported GP for each pending fill. Select a fill and choose **Review** or **Dismiss**. Dismissal leaves the ledger alone. Manual corrections require a reason and remain separate in History.
+**Finances** shows wallet changes with item icons, dates and signed amounts. Use the filter for income, spending, manual entries, GE activity or savings. There’s no review queue.
 
-- **Sales** require enough remaining confirmed pickups observed by the fill time. For a live sale filled in one step, Rebuild Mode credits the observed coin stack once the sold slot clears. It checks the GE slot container or the coin stack you click in offer details. A chat message reports the credit. The sidebar flags outstanding sales. For split fills, missing payouts or other uncertainty, open **Finances**, select the sale and click **Review**. Confirm the items came from eligible loot and enter the collected net proceeds after tax for that fill only. The ledger consumes the oldest matching lots first. Dismiss mixed or prior stock. The client cannot identify individual copies.
+- **Sales** count when you have enough eligible pickups for the full offer by the first fill. Let the offer finish, then collect all the coins together. Rebuild Mode credits the observed payout once the sold offer clears, even if it filled in several steps. The ledger shows one payment. The client cannot distinguish identical items from different sources.
+- **Unverified sales** leave the wallet unchanged. These include offers already open at login, cancelled sales, insufficient eligible loot and missing or conflicting payouts. Collecting partway through can leave earlier proceeds uncounted. History keeps observed changes. No action is required.
 - **Funded gear** in PvM rebuild can pass the active GE guard when available eligible GP covers the entire new offer. The plugin reserves quantity × unit price for that slot. A matching live purchase fill debits the actual cost and unlocks the item immediately, even on a partial fill. The game still handles collection. Price improvements and cancellations release unused GP. A subsequent re-lock keeps the remaining funds reserved and prevents later fills on that order from granting permission again.
 - **Available GP** excludes holds. Finances shows the reserved amount. For example, with 1,000 GP, bidding 400 each for two helmets leaves 200 available. Buying the first for 350 leaves 250 available and 400 reserved. Cancelling the rest returns availability to 650.
-- **Other purchases** still use the review queue. Confirm collection and actual cost before funding an eligible purchase. Prior debits reduce the budget for other pending fills. Income received later cannot retroactively fund them.
-
-The [RuneLite offer API](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/GrandExchangeOffer.html) exposes cumulative quantity and spending. The plugin takes a baseline after three game ticks, persists slot snapshots in the run journal, and processes [offer changes](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/events/GrandExchangeOfferChanged.html) as deltas. Partial fills survive cancellation. An observed empty slot permits reuse. Existing, discontinuous, offline and bond fills are excluded from settlement when detected. The API provides no durable offer ID, proof of collection or guaranteed net proceeds. Missed transitions, login timing and identical replacements can be ambiguous. Automatic purchase grants require a reserved order with the same slot, item, quantity and limit price, plus a positive, consistent increase in purchased quantity and cost. The reported sale price alone never triggers a credit. Sales already pending before the update still need review.
+- **Other purchases** leave the wallet and unlocks unchanged. Unlocked gear can be bought again without another debit.
 
 ## Choosing a mode
 
@@ -105,7 +104,7 @@ In **Drop only**, you can sell freely and rebuy unlocked items without a wallet.
 
 | Mode | Can eligible GP unlock new gear? |
 | --- | --- |
-| PvM rebuild | Yes, on a matching funded GE fill or a qualifying reviewed purchase |
+| PvM rebuild | Yes, on a matching funded GE fill |
 | Drop only | No |
 
 ## Clearing a run
@@ -123,7 +122,7 @@ In RuneLite settings open **Rebuild Mode → PvM GE buy restriction**. This sett
 | Every locked item | Require an unlock for all items, including supplies. |
 | Off | Leave GE clicks unchanged. |
 
-The table describes the scope of the guard. **PvM rebuild** allows the funded gear exception above for locked gear in that scope. **Drop only** blocks all locked purchases. An unlocked item passes through without an automatic debit. With the PvM guard off, purchases remain available for manual review. New reservations require a verified empty slot. For a different price or quantity, cancel and collect the previous offer first. If no offer appears after ten ticks, the plugin rechecks the slot and releases the hold if empty.
+The table describes the scope of the guard. **PvM rebuild** allows the funded gear exception above for locked gear in that scope. **Drop only** blocks all locked purchases. An unlocked item passes through without an automatic debit. With the PvM guard off, purchases do not reserve GP or grant automatic unlocks. New reservations require a verified empty slot. For a different price or quantity, cancel and collect the previous offer first. If no offer appears after ten ticks, the plugin rechecks the slot and releases the hold if empty.
 
 This is a local guard on the standard GE confirmation widget. It cancels a blocked click and explains why in game chat. It never places, modifies or cancels offers. Sales, collection and existing offers are unaffected. It cannot prevent purchases outside this client, before a run is loaded or through any path that bypasses that widget. Live GE behavior and Plugin Hub acceptance remain unverified.
 
@@ -131,9 +130,9 @@ This is a local guard on the standard GE confirmation widget. It cancels a block
 
 Starting gear lists and searches exclude supplies, coins and ammunition. Set starting GP separately in PvM.
 
-The left panel shows the rule, starting GP in PvM and a live breakdown of selected items by source. Use **View selected items** to check the combined list. The item list, final review, tracked item search and pickups use native RuneLite sprites. A preview below the source counts shows up to five selected items. Hover over an icon to check its name. Larger scans request sprites as rows enter the viewport.
+The left panel shows the rule, starting GP in PvM and a live breakdown of selected items by source. Use **View selected items** to check the combined list. The item list, tracked item search and pickups use native RuneLite sprites. A preview below the source counts shows up to five selected items. Hover over an icon to check its name. Larger scans request sprites as rows enter the viewport.
 
-Starting GP accepts whole amounts such as `1,000,000` and case-insensitive shortcuts. Use `100k` for 100,000 GP, `1m` for 1,000,000 GP or `1.5b` for 1,500,000,000 GP. The expanded value appears as you type and in the final review. Negative amounts, fractional GP and values above the signed 64-bit limit are rejected.
+Starting GP accepts whole amounts such as `1,000,000` and case-insensitive shortcuts. Use `100k` for 100,000 GP, `1m` for 1,000,000 GP or `1.5b` for 1,500,000,000 GP. The expanded value appears as you type. Negative amounts, fractional GP and values above the signed 64-bit limit are rejected.
 
 The setup window stays open while you use the game. Switch sources using the dropdown. Each source starts unchecked. **Select shown** and **Clear shown** apply to the current filter. An item appearing in multiple sources is counted once, with the first selected source recorded. Clearing it anywhere removes it from the selection.
 

@@ -18,7 +18,6 @@ final class View
 	final long reserved;
 	final long savedGp;
 	final Map<String, Long> savings;
-	final List<Exchange.Fill> fills;
 	final String loot;
 	final String picked;
 	final SessionProfit.Snapshot profit;
@@ -65,7 +64,6 @@ final class View
 		reserved = state.exchange.reserved();
 		savedGp = state.savedGp;
 		savings = Map.copyOf(state.savings);
-		fills = wallet ? List.copyOf(state.exchange.pending.values()) : List.of();
 		gp = String.format("%,d", balance);
 		loot = session.estimate();
 		profit = session.possessions.profit.snapshot();

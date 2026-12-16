@@ -195,7 +195,7 @@ public class FundedOfferTest
 		order(0, ITEM, 2, 400);
 		update(BOUGHT, 2, 801, false);
 		assertFalse(state.unlocked(ITEM));
-		assertTrue(state.exchange.pending.values().iterator().next().isAmbiguous());
+		assertTrue(state.exchange.pending.isEmpty());
 		empty(0, false);
 		order(0, ITEM, 2, 400);
 		reload();

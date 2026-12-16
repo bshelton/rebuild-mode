@@ -42,6 +42,7 @@ import javax.swing.SwingConstants;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import net.runelite.api.EquipmentInventorySlot;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.util.AsyncBufferedImage;
 import static com.rebuildmode.Rebuild.Kind.*;
@@ -83,11 +84,12 @@ final class Dashboard
 		search.requestFocusInWindow();
 	}, this::showDrops);
 	private final JTextArea history = area();
-	private final JLabel account = new JLabel();
+	private final JLabel available = RunSetup.label("", 16, RunSetup.MINT);
+	private final JLabel savings = RunSetup.label("", 16, RunSetup.GOLD);
+	private final JLabel holds = RunSetup.label("", 16, RunSetup.MUTED);
 	private final ProfitPanel profit = new ProfitPanel();
 	private final JButton withdraw = button("Withdraw", () -> transfer(true));
-	private final FinanceReview transactions = new FinanceReview();
-	private final JTextArea ledger = area();
+	private final WalletLedger ledger = new WalletLedger();
 	private View view;
 	private View deferred;
 	private final boolean[] stale = new boolean[5];
@@ -185,15 +187,21 @@ final class Dashboard
 		finances.add(button("Save GP", () -> transfer(false)));
 		finances.add(withdraw);
 		finances.add(moneyFilter);
-		moneyFilter.addActionListener(e -> refreshJournal(true));
+		moneyFilter.addActionListener(e -> ledger.showView(view, moneyFilter.getSelectedIndex()));
 		JPanel financeHeader = new JPanel(new BorderLayout(0, 8));
 		JPanel balances = new JPanel(new BorderLayout(0, 7));
-		balances.add(account, BorderLayout.NORTH);
+		JPanel walletTotals = new JPanel(new GridLayout(1, 3, 6, 0));
+		walletTotals.add(walletTile("Available", available));
+		walletTotals.add(walletTile("Savings", savings));
+		walletTotals.add(walletTile("GE holds", holds));
+		balances.add(walletTotals, BorderLayout.NORTH);
 		balances.add(profit, BorderLayout.CENTER);
 		financeHeader.add(balances, BorderLayout.NORTH);
 		financeHeader.add(finances, BorderLayout.CENTER);
-		financeHeader.add(transactions, BorderLayout.SOUTH);
-		tabs.addTab("Finances", page(financeHeader, new JScrollPane(ledger)));
+		JPanel wallet = new JPanel(new BorderLayout(0, 6));
+		wallet.add(financeHeader, BorderLayout.NORTH);
+		wallet.add(ledger, BorderLayout.CENTER);
+		tabs.addTab("Finances", wallet);
 		tabs.addTab("Goals", goals);
 		JPanel audit = row();
 		JLabel historyLabel = new JLabel("Search all runs");
@@ -227,6 +235,16 @@ final class Dashboard
 			}
 		});
 		cards.setLayout(new GridLayout(0, 4, 10, 10));
+	}
+
+	private static JPanel walletTile(String caption, JLabel amount)
+	{
+		JPanel tile = new JPanel(new GridLayout(2, 1));
+		tile.setBackground(RunSetup.SURFACE);
+		tile.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
+		tile.add(RunSetup.label(caption, 12, RunSetup.MUTED));
+		tile.add(amount);
+		return tile;
 	}
 
 	private static JPanel row()
@@ -369,18 +387,19 @@ final class Dashboard
 			closeSetup();
 			historyPage = 0;
 			review.showView(null);
-			transactions.updateView(null);
+			ledger.showView(null, 0);
 			goals.showView(null);
 			drops.release();
 			history.setText("");
-			account.setText("");
+			available.setText("");
+			savings.setText("");
+			holds.setText("");
 			profit.updateProfit(null);
 			cards.removeAll();
 			resetFilters();
 			findHistory.setText("");
 			moneyFilter.setSelectedIndex(0);
 			tabs.setSelectedIndex(0);
-			ledger.setText("");
 		}
 		if (setupWindow != null && view != null)
 		{
@@ -426,12 +445,10 @@ final class Dashboard
 			|| !previous.possessions.equals(view.possessions) || previous.equipment.size() != view.equipment.size();
 		stale[1] |= imagesChanged || lootChanged || !view.picked.equals(previous.picked) || !view.loot.equals(previous.loot)
 			|| !view.permissions.equals(previous.permissions) || !view.catalog.equals(previous.catalog);
-		stale[2] |= reset || moneyChanged || previous.reserved != view.reserved || !view.fills.equals(previous.fills)
-			|| (!view.fills.isEmpty() && lootChanged);
+		stale[2] |= imagesChanged || moneyChanged || previous.reserved != view.reserved;
 		stale[3] |= imagesChanged || view.grind != previous.grind || previous.balance != view.balance || !view.queue.equals(previous.queue);
 		stale[4] |= journalChanged;
 		tabs.setToolTipTextAt(2, ready && !view.wallet ? "Wallet and savings are only used in PvM rebuild." : null);
-		tabs.setTitleAt(2, ready && !view.fills.isEmpty() ? "Finances (" + view.fills.size() + ")" : "Finances");
 		tabs.setTitleAt(3, ready ? "Goals (" + view.goals.size() + ")" : "Goals");
 		renderSelected();
 	}
@@ -458,15 +475,14 @@ final class Dashboard
 			case 0: refreshCards(); break;
 			case 1: review.showView(view); break;
 			case 2:
-				account.setText(String.format("Available  %,d GP      |      Savings  %,d GP      |      GE holds  %,d GP",
-					view.balance, view.savedGp, view.reserved));
-				account.setForeground(RunSetup.MINT);
+				available.setText(view.gp + " GP");
+				savings.setText(String.format("%,d GP", view.savedGp));
+				holds.setText(String.format("%,d GP", view.reserved));
 				withdraw.setEnabled(!view.savings.isEmpty());
-				transactions.updateView(view);
-				refreshJournal(true);
+				ledger.showView(view, moneyFilter.getSelectedIndex());
 				break;
 			case 3: goals.showView(view); break;
-			case 4: refreshJournal(false); break;
+			case 4: refreshJournal(); break;
 		}
 	}
 
@@ -668,9 +684,10 @@ final class Dashboard
 		if (action == ItemAction.UNLOCK || action == ItemAction.LOCK)
 		{
 			JTextField note = new JTextField();
-			String title = (action == ItemAction.UNLOCK ? "Unlock " : "Re-lock ") + name + "?";
+			String title = action == ItemAction.UNLOCK ? "Unlock" : "Re-lock";
 			if (!confirm(title, new Object[]{
-				"This decision is logged. Older drops cannot change this permission.", "Optional note", note}))
+				new ChangeCard(v, id, name, action == ItemAction.UNLOCK ? "Locked   →   Unlocked" : "Unlocked   →   Locked"),
+				"Optional note", note}))
 			{
 				return;
 			}
@@ -688,12 +705,12 @@ final class Dashboard
 	private void showHistoryPage(int page)
 	{
 		historyPage = Math.max(0, page);
-		refreshJournal(false);
+		refreshJournal();
 	}
 
-	private void refreshJournal(boolean finance)
+	private void refreshJournal()
 	{
-		if (tabs.getSelectedIndex() != (finance ? 2 : 4))
+		if (tabs.getSelectedIndex() != 4)
 		{
 			return;
 		}
@@ -712,18 +729,7 @@ final class Dashboard
 					continue;
 				}
 				boolean money = e.kind == GE_BUY || e.kind == GE_SELL || e.kind == CREDIT_COINS;
-				if (finance)
-				{
-					if (run != view.run)
-					{
-						break;
-					}
-					if (!money && e.kind != START && e.kind != ADJUST_GP)
-					{
-						continue;
-					}
-				}
-				if (!finance && term.isEmpty() && matches < offset)
+				if (term.isEmpty() && matches < offset)
 				{
 					matches++;
 					if (e.kind == START)
@@ -744,7 +750,7 @@ final class Dashboard
 						: e.kind == GE_UPDATE || e.kind == GE_BASELINE ? (e.id == 0 ? "" : view.name(e.id) + " | " + e.amount + " GP reported")
 						: e.id == 0 ? e.amount + " GP" : view.name(e.id) + " (#" + e.id + ")" + (e.amount > 0 ? " × " + e.amount : ""))
 					+ "    " + e.note.replace('•', '|') + "\n";
-				if (!finance && (term.isEmpty() || line.toLowerCase(Locale.ROOT).contains(term)))
+				if (term.isEmpty() || line.toLowerCase(Locale.ROOT).contains(term))
 				{
 					if (++matches > offset + HISTORY_PAGE_SIZE)
 					{
@@ -755,23 +761,16 @@ final class Dashboard
 						result.append(line);
 					}
 				}
-				if (finance && showTransaction(e, moneyFilter.getSelectedIndex()))
-				{
-					result.append(line);
-				}
 				if (e.kind == START)
 				{
 					run--;
 				}
 			}
 		}
-		if (!finance)
-		{
-			newer.setEnabled(historyPage > 0);
-			older.setEnabled(matches > offset + HISTORY_PAGE_SIZE);
-			historyCount.setText("Page " + (historyPage + 1));
-		}
-		JTextArea output = finance ? ledger : history;
+		newer.setEnabled(historyPage > 0);
+		older.setEnabled(matches > offset + HISTORY_PAGE_SIZE);
+		historyCount.setText("Page " + (historyPage + 1));
+		JTextArea output = history;
 		String text = result.length() == 0 ? "No matching entries." : result.toString();
 		if (!output.getText().equals(text))
 		{
@@ -801,14 +800,14 @@ final class Dashboard
 			return;
 		}
 		Object[] message = {
-			"End run " + current.run + " for " + current.player + " and return to setup?",
-			"This clears active unlocks and goals.",
-			current.wallet ? String.format("Clear %,d available GP, %,d saved GP and GE holds.", current.balance, current.savedGp)
-				: "The next run starts with its own unlocks.",
-			"History stays available. Your in-game items, coins and existing GE offers are unchanged."
+			new ChangeCard(current, current.grind > 0 ? current.grind : ItemID.COINS,
+				"Run " + current.run + "   ·   " + current.rule, current.progress + " unlocked   ·   " + current.goals.size() + " goals"),
+			current.wallet ? new ChangeCard(current, ItemID.COINS, "Wallet resets",
+				String.format("%,d GP available   ·   %,d saved   ·   %,d held", current.balance, current.savedGp, current.reserved)) : "",
+			"End this run and archive its history? In-game items stay untouched."
 		};
 		if (JOptionPane.showOptionDialog(frame, message, "Clear current run?",
-			JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE, null,
+			JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null,
 			new String[]{"Clear run", "Cancel"}, "Cancel") == 0)
 		{
 			current.edit.accept(Rebuild::clearRun);
@@ -845,7 +844,7 @@ final class Dashboard
 		dialog.setVisible(true);
 	}
 
-	private static boolean showTransaction(Rebuild.Event event, int mode)
+	static boolean showTransaction(Rebuild.Event event, int mode)
 	{
 		if (Rebuild.transfer(event))
 		{
@@ -868,15 +867,15 @@ final class Dashboard
 		JTextField amount = new JTextField();
 		JTextField reason = new JTextField();
 		String title = income ? "Add income" : "Log expense";
-		while (confirm(title, new Object[]{income ? "Only include GP you have not already credited from coins or sales."
-			: "Available to spend: " + v.gp + " GP", "Amount in GP (e.g. 250k)", amount,
-			income ? "Source (optional, e.g. Fishing)" : "Reason (optional)", reason}))
+		ChangeCard preview = ChangeCard.wallet(v, amount, income);
+		while (confirm(title, new Object[]{preview, "Amount (GP, k or m)", amount,
+			income ? "Source (optional)" : "Reason (optional)", reason}))
 		{
 			try
 			{
 				long value = RunSetup.parseGP(amount.getText());
 				String note = reason.getText().trim();
-				if (value == 0 || (!income && value > v.balance))
+				if (value == 0 || (income ? value > Long.MAX_VALUE - v.balance : value > v.balance))
 				{
 					throw new NumberFormatException();
 				}
@@ -906,9 +905,10 @@ final class Dashboard
 		}
 		pots.addActionListener(e -> showBalance.run());
 		JTextField amount = new JTextField();
-		String title = withdrawing ? "Withdraw to available GP" : "Move available GP to savings";
-		while (confirm(title, new Object[]{"Available: " + v.gp + " GP. No in-game coins move.",
-			withdrawing ? "Savings pot" : "Choose a pot or type a new name", pots, balance, "Amount in GP", amount}))
+		String title = withdrawing ? "Withdraw GP" : "Save GP";
+		ChangeCard preview = ChangeCard.wallet(v, amount, withdrawing);
+		while (confirm(title, new Object[]{preview, withdrawing ? "Savings pot" : "Choose or name a pot",
+			pots, balance, "Amount (GP, k or m)", amount}))
 		{
 			String name = (withdrawing ? pots.getSelectedItem() : pots.getEditor().getItem()).toString().strip();
 			try
@@ -986,8 +986,8 @@ final class Dashboard
 
 	private boolean confirm(String title, Object body)
 	{
-		return JOptionPane.showConfirmDialog(frame != null && frame.isShowing() ? frame : null, body, title, JOptionPane.OK_CANCEL_OPTION,
-			JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION;
+		return JOptionPane.showOptionDialog(frame != null && frame.isShowing() ? frame : null, body, title,
+			JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null, new String[]{title, "Cancel"}, title) == 0;
 	}
 
 	void alert(String message)

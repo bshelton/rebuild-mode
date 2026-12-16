@@ -1,6 +1,8 @@
 package com.rebuildmode;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.Value;
@@ -108,15 +110,15 @@ final class Exchange
 	private final Map<Integer, Snapshot> slots = new HashMap<>();
 	private final Map<Integer, String> uncertain = new HashMap<>();
 	final Map<String, Fill> pending = new LinkedHashMap<>();
-	// Session-only evidence. Replay applies the resulting GE_SELL, never the
-	// live collection logic. A sale must fill in one step in a known slot.
-	private final Map<Integer, Fill> sales = new HashMap<>();
+	// Only the current live offer can supply collection evidence. The journal
+	// still replays old manual settlements, but never queues them for the player.
+	private final Map<Integer, List<Fill>> sales = new HashMap<>();
 	private final Map<Integer, Long> payouts = new HashMap<>();
 
 	void payout(int slot, long coins)
 	{
-		Fill sale = sales.get(slot);
-		if (sale != null && coins > 0 && coins <= sale.amount)
+		Snapshot order = slots.get(slot);
+		if (sales.containsKey(slot) && order.filled == order.total && coins > 0 && coins <= order.amount)
 		{
 			payouts.merge(slot, coins, (previous, current) -> previous.equals(current) ? previous : 0L);
 		}
@@ -125,29 +127,75 @@ final class Exchange
 	private void trackSale(Rebuild state, Snapshot old, Snapshot next, Fill fill, boolean baseline)
 	{
 		int slot = next.slot;
-		if (!baseline && next.state == SOLD && next.follows(old)
-			&& next.filled == old.filled && next.amount == old.amount)
+		List<Fill> parts = sales.get(slot);
+		if (!baseline && (next.state == SELLING || next.state == SOLD))
 		{
-			return;
+			boolean continued = next.follows(old);
+			if (continued && next.filled == old.filled && next.amount == old.amount)
+			{
+				return;
+			}
+			if (fill != null && !fill.isAmbiguous() && fill.id != ItemID.COINS
+				&& (fill.quantity == next.filled ? available(state.lots, fill) >= next.total : continued && parts != null))
+			{
+				if (fill.quantity == next.filled)
+				{
+					parts = new ArrayList<>();
+					sales.put(slot, parts);
+				}
+				parts.add(fill);
+				payouts.remove(slot);
+				return;
+			}
 		}
-		Fill sale = sales.remove(slot);
+		sales.remove(slot);
 		Long coins = payouts.remove(slot);
-		if (baseline)
+		if (!baseline && next.state == EMPTY && parts != null && old.state == SOLD
+			&& coins != null && coins > 0 && state.balance <= Long.MAX_VALUE - coins)
+		{
+			credit(state, parts, old, coins);
+		}
+	}
+
+	private void credit(Rebuild state, List<Fill> parts, Snapshot sold, long coins)
+	{
+		Fill first = parts.get(0);
+		if (sold.filled != sold.total || available(state.lots, first) < sold.total
+			|| sold.amount > Integer.MAX_VALUE || coins < parts.size())
 		{
 			return;
 		}
-		if (next.state == EMPTY && sale != null && old.state == SOLD && coins != null && coins > 0
-			&& pending.containsKey(sale.reference) && available(state.lots, sale) >= sale.quantity
-			&& state.balance <= Long.MAX_VALUE - coins)
+		// Preserve the existing per-fill journal format. Allocate the one observed
+		// payout proportionally, carrying rounding forward to the last fill.
+		long[] credits = new long[parts.size()];
+		long gross = 0;
+		long allocated = 0;
+		long quantity = 0;
+		for (int i = 0; i < parts.size(); i++)
 		{
-			state.apply(Rebuild.Event.action(GE_SELL, sale.id, coins, sale.reference,
-				"Collected GE sale | Slot " + (slot + 1) + " | " + sale.quantity + " × item #" + sale.id));
+			Fill part = parts.get(i);
+			gross += part.amount;
+			quantity += part.quantity;
+			long remaining = coins - allocated;
+			long minimum = Math.max(1, remaining - (sold.amount - gross));
+			long maximum = Math.min(part.amount, remaining - (parts.size() - i - 1));
+			long share = Math.max(minimum, Math.min(maximum, coins * gross / sold.amount - allocated));
+			if (part.id != first.id || part.observedAt < first.observedAt || share <= 0 || share > part.amount)
+			{
+				return;
+			}
+			credits[i] = share;
+			allocated += share;
 		}
-		if (fill != null && !fill.buy && !fill.isAmbiguous() && fill.id != ItemID.COINS
-			&& (next.state == SELLING || next.state == SOLD) && fill.quantity == next.total
-			&& available(state.lots, fill) >= fill.quantity)
+		if (quantity != sold.total || gross != sold.amount || allocated != coins)
 		{
-			sales.put(slot, fill);
+			return;
+		}
+		for (int i = 0; i < parts.size(); i++)
+		{
+			Fill part = parts.get(i);
+			pending.put(part.reference, part);
+			state.apply(Rebuild.Event.action(GE_SELL, part.id, credits[i], part.reference, parts.size() == 1 ? "GE sale" : "Split sale " + first.reference));
 		}
 	}
 
@@ -215,9 +263,9 @@ final class Exchange
 		if (funded && fill != null && !fill.isAmbiguous() && fill.amount <= state.availableGp())
 		{
 			state.apply(Rebuild.Event.action(GE_BUY, canonical, fill.amount, ref,
-				"Funded GE purchase | Slot " + (next.slot + 1) + " | " + fill.quantity + " × item #" + canonical
-					+ (fill.debitOnly ? " | Manual re-lock preserved" : "")));
+				fill.debitOnly ? "GE purchase (re-lock kept)" : "GE purchase"));
 		}
+		pending.remove(ref);
 	}
 
 	void record(Rebuild.Event e, int index, long balance)
@@ -288,7 +336,7 @@ final class Exchange
 		return lots.values().stream().filter(l -> l.getDrop().id == fill.id && l.getDrop().time <= fill.observedAt).mapToLong(LootLot::getRemaining).sum();
 	}
 
-	// Player confirms the entire fill came from these pickups. Consume oldest first.
+	// Consume eligible pickups oldest first.
 	private static void consume(Rebuild state, Fill fill)
 	{
 		long quantity = fill.quantity;

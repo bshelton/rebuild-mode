@@ -165,7 +165,7 @@ final class LootReview extends JPanel
 				actions.add(Dashboard.button("Credit coins", () ->
 				{
 					long gp = lot.getRemaining();
-					if (JOptionPane.showConfirmDialog(this, String.format("Add %,d GP and consume this coin lot? Skip if already recorded.", gp),
+					if (JOptionPane.showConfirmDialog(this, new ChangeCard(snapshot, drop.id, "Credit coins", String.format("%,d   →   %,d GP", snapshot.balance, snapshot.balance + gp)),
 						"Credit confirmed pickup", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION)
 					{
 						snapshot.edit.accept(s -> s.apply(Rebuild.Event.action(Rebuild.Kind.CREDIT_COINS,
@@ -184,18 +184,14 @@ final class LootReview extends JPanel
 		Rebuild.Event drop = lot.getDrop();
 		JSpinner quantity = new JSpinner(new SpinnerNumberModel(1L, 1L, lot.getRemaining(), 1L));
 		JTextField reason = new JTextField();
-		Object[] message = {snapshot.name(drop.id) + "   ·   " + lot.getRemaining() + " eligible",
-			"Quantity used, lost or otherwise ineligible", quantity, "Reason", reason, "This leaves GP and permissions unchanged."};
-		if (JOptionPane.showConfirmDialog(this, message, "Remove eligible quantity", JOptionPane.OK_CANCEL_OPTION,
-			JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION)
+		ChangeCard preview = new ChangeCard(snapshot, drop.id, snapshot.name(drop.id), lot.getRemaining() + " eligible");
+		Object[] message = {preview, "Remove quantity", quantity, "Reason (optional)", reason};
+		if (JOptionPane.showOptionDialog(this, message, "Remove eligible quantity", JOptionPane.OK_CANCEL_OPTION,
+			JOptionPane.PLAIN_MESSAGE, null, new String[]{"Remove", "Cancel"}, "Cancel") == 0)
 		{
 			Long amount = amount(quantity, lot.getRemaining());
-			String note = reason.getText().trim();
-			if (note.isEmpty())
-			{
-				JOptionPane.showMessageDialog(this, "Enter a reason for removing loot.");
-			}
-			else if (amount != null)
+			String note = reason.getText().isBlank() ? "Removed from eligible loot" : reason.getText().trim();
+			if (amount != null)
 			{
 				snapshot.edit.accept(s -> s.apply(Rebuild.Event.action(Rebuild.Kind.REMOVE_LOOT, drop.id, amount, drop.reference, note)));
 			}

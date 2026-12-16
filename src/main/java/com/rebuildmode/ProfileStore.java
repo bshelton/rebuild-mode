@@ -69,6 +69,8 @@ final class ProfileStore
 		in.endArray();
 		in.endObject();
 		Rebuild.require(in.peek() == JsonToken.END_DOCUMENT && state.runCount > 0);
+		// Retain fill evidence only while replaying legacy manual decisions.
+		state.exchange.pending.clear();
 		return state;
 	}
 

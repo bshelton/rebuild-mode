@@ -887,10 +887,6 @@ public class RebuildModePlugin extends Plugin
 				save();
 			}
 			images.computeIfAbsent(ItemID.COINS, i -> items.getImage(i, 10000, false));
-			for (Exchange.Fill fill : state.exchange.pending.values())
-			{
-				names.computeIfAbsent(fill.getId(), i -> items.getItemComposition(i).getMembersName());
-			}
 			for (int id : state.catalog)
 			{
 				names.computeIfAbsent(id, i -> items.getItemComposition(i).getMembersName());

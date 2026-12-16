@@ -126,7 +126,7 @@ final class RunSetup extends JPanel
 		footer.add(label("Both modes allow starting gear, automatic pickups and manual overrides.", 12, MUTED), BorderLayout.WEST);
 		JPanel actions = row();
 		actions.add(Dashboard.button("Cancel", this::close));
-		JButton review = Dashboard.button("Review run", this::review);
+		JButton review = Dashboard.button("Start run", this::startRun);
 		review.setBackground(GOLD);
 		review.setForeground(BASE);
 		review.setFont(review.getFont().deriveFont(Font.BOLD));
@@ -430,7 +430,7 @@ final class RunSetup extends JPanel
 		}
 	}
 
-	private void review()
+	private void startRun()
 	{
 		String rule = rules.getSelection().getActionCommand();
 		boolean wallet = "PvM rebuild".equals(rule);
@@ -445,17 +445,20 @@ final class RunSetup extends JPanel
 			return;
 		}
 		List<Choice> selected = selection.snapshot();
+		if (view.run == 0)
+		{
+			view.edit.accept(state -> state.startRun(rule, selected, gp));
+			close();
+			return;
+		}
 		Rows reviewRows = new Rows();
 		reviewRows.visible.addAll(selected);
 		reviewTable = new SetupTable(reviewRows, view, false);
 		JScrollPane list = reviewTable.scroll();
 		list.setPreferredSize(new Dimension(540, 34 + Math.min(8, selected.size()) * 44));
-		Object[] content = {label(view.player + "   /   " + rule, 16, GOLD),
-			(wallet ? String.format(Locale.US, "%,d eligible GP   |   ", gp) : "") + selected.size() + " unlocks",
-			gpHint.getText(),
-			selected.isEmpty() ? "No starter permissions" : list,
-			view.run > 0 ? "The current run will be archived. Only the choices above carry over."
-				: "Your in-game items and coins will stay unchanged."};
+		Object[] content = {new ChangeCard(view, ItemID.COINS, "New run   ·   " + rule,
+			(wallet ? String.format(Locale.US, "%,d GP   ·   ", gp) : "") + selected.size() + " starting unlocks"),
+			selected.isEmpty() ? "" : list, "Archive run " + view.run + " and start fresh?"};
 		if (JOptionPane.showOptionDialog(this, content, "Start run " + (view.runCount + 1) + "?",
 			JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null, new String[]{"Start run", "Back"}, "Back") == 0)
 		{
@@ -467,7 +470,11 @@ final class RunSetup extends JPanel
 
 	private void close()
 	{
-		((JDialog) javax.swing.SwingUtilities.getWindowAncestor(this)).dispose();
+		var window = javax.swing.SwingUtilities.getWindowAncestor(this);
+		if (window instanceof JDialog)
+		{
+			window.dispose();
+		}
 	}
 
 	private final class Rows extends AbstractTableModel

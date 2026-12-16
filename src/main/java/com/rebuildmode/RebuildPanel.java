@@ -1,6 +1,8 @@
 package com.rebuildmode;
 
+import java.awt.Color;
 import java.awt.Dimension;
+import javax.swing.BorderFactory;
 import java.util.List;
 import java.util.function.IntConsumer;
 import javax.swing.BoxLayout;
@@ -20,7 +22,6 @@ final class RebuildPanel extends PluginPanel
 	private final JLabel grind = new JLabel();
 	private final JLabel kills = new JLabel();
 	private final JLabel gp = new JLabel();
-	private final JLabel sales = new JLabel();
 	private final JLabel sync = new JLabel();
 	private JDialog comparison;
 	private final JButton resolve = new JButton("Compare saves");
@@ -34,7 +35,6 @@ final class RebuildPanel extends PluginPanel
 		add(grind);
 		add(kills);
 		add(gp);
-		add(sales);
 		add(sync);
 		resolve.setVisible(false);
 		add(resolve);
@@ -72,17 +72,28 @@ final class RebuildPanel extends PluginPanel
 			keep.setEnabled(false);
 			for (int i = 0; i < copies.size(); i++)
 			{
-				JRadioButton button = new JRadioButton("<html>" + copies.get(i).replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br>") + "</html>");
+				String text = copies.get(i).replace("&", "&amp;").replace("<", "&lt;");
+				String[] lines = text.split("\n", 3);
+				JRadioButton button = new JRadioButton("<html><b>" + lines[0] + "</b><br>"
+					+ "<font color='#81dfb3'>" + lines[1] + "</font><br>" + lines[2] + "</html>");
+				button.setOpaque(true);
+				button.setBackground(RunSetup.SURFACE);
+				button.setForeground(Color.WHITE);
+				button.setMaximumSize(new Dimension(Integer.MAX_VALUE, 90));
+				button.setBorderPainted(true);
+				button.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+				button.addItemListener(e -> button.setBackground(button.isSelected() ? new Color(36, 76, 62) : RunSetup.SURFACE));
 				button.setActionCommand(Integer.toString(i));
 				button.addActionListener(e -> keep.setEnabled(true));
 				group.add(button);
 				list.add(button);
+				list.add(javax.swing.Box.createVerticalStrut(5));
 			}
 			JScrollPane scroll = new JScrollPane(list);
 			scroll.setPreferredSize(new Dimension(470, Math.min(340, list.getPreferredSize().height + 24)));
 			JOptionPane pane = new JOptionPane(new Object[]{"Close RuneLite on your other computers first.", scroll,
-				"Other saves will be backed up here. Progress won’t be combined."},
-				JOptionPane.QUESTION_MESSAGE, JOptionPane.DEFAULT_OPTION, null, new Object[]{keep, "Cancel"});
+				"Other saves stay backed up on this computer."},
+				JOptionPane.PLAIN_MESSAGE, JOptionPane.DEFAULT_OPTION, null, new Object[]{keep, "Cancel"});
 			keep.addActionListener(e -> pane.setValue(keep));
 			var dialog = pane.createDialog(this, "Choose a Rebuild Mode save");
 			comparison = dialog;
@@ -107,7 +118,5 @@ final class RebuildPanel extends PluginPanel
 		grind.setText(ready ? view.current() : "");
 		kills.setText(ready && view.active != null ? "KC " + view.totalKc + " · Session " + view.sessionKc : "");
 		gp.setText(ready && view.wallet ? view.gp + " available GP" : "");
-		long pending = ready ? view.fills.stream().filter(fill -> !fill.isBuy()).count() : 0;
-		sales.setText(pending == 0 ? "" : "Finances · " + pending + (pending == 1 ? " sale" : " sales") + " to review");
 	}
 }

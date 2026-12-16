@@ -7,7 +7,7 @@ Based on the [official template](https://github.com/runelite/example-plugin/tree
 | M0 | Standard plugin metadata, development launcher, sidebar, resizable Swing window, native sprites, movable overlay, profile and NPC loot subscriptions | Real sprites, multiple monitors, resize and reopen under a live login |
 | M1 | Account-scoped runs, reviewed baseline, 12 initial gear cards, catalog additions, manual decisions, pending drops, active grind, session estimate, signed ledger, archived history | Real account switching, drops, persistence on disk, logout, world hops and plugin reload |
 | M2 | One-time starting imports, partial Collection Log preview, three gear overlays, item menus, optional equip blocking, worn warnings, observed ownership, quantity review and pickup matching | Full Collection Log coverage, marker positions, warnings, real drop timing and persistence across restarts |
-| M3 implemented | GE review, coin credits, sale attribution, funded buys, quest scans, goal queue, session and lifetime stats, KC, optional probability and filters | In-game checks for transaction timing, KC formats, filter coverage and UI |
+| M3 implemented | Automatic GE settlement, coin credits, sale attribution, funded buys, quest scans, goal queue, session and lifetime stats, KC, optional probability and filters | In-game checks for transaction timing, KC formats, filter coverage and UI |
 | M4 in progress | CI, packaging tests, dashboard performance pass, release checklist and local recovery | Accessibility, export, live performance and release review |
 
 ## Version 0.3.0
@@ -103,16 +103,16 @@ Only the selected tab renders changed data. A hidden dashboard keeps its latest 
 - [ ] Right-click an untracked item, add a goal, set a grind, cancel an unlock and verify it stays locked. Confirm the unlock and check History, the goal border and the absence of a check mark.
 - [ ] Enable Block locked gear. Verify withdrawing and depositing still work, then try Wear or Wield on locked gear in the inventory and bank interface. Check the equipment slot stays unchanged. Unlock and retry, then verify removal.
 - [ ] With blocking off, equip locked gear, remove it, wait 15 ticks, then re-equip. Verify the warning is informational, fires once per transition and respects the setting.
-- [ ] Pick up a partial stack from an NPC. Verify the suggested quantity if available, confirm the actual amount, remove part with a reason and restart. Check remaining quantity, source, GP and permissions.
+- [ ] Pick up a partial stack from an NPC. Verify the matched quantity, remove part and restart. Check remaining quantity, source, GP and permissions.
 - [ ] Leave a drop on the ground. Withdraw that item from the bank later and confirm no automatic permission, eligible quantity or GP is granted.
 
 - [ ] Scan completed quests on an active run, exclude one reward, confirm, re-lock another and rescan. Verify Sunspear and Hallowed flail after The Blood Moon Rises.
 - [ ] Observe an existing offer at login, a partial fill, cancellation, collection, reuse and restart. Compare each reported delta with GE history. Confirm actual net proceeds only once.
-- [ ] Verify a reviewed purchase against available GP, check Drop only rejects it and confirm a manual re-lock survives prior reviews.
+- [ ] Verify a funded purchase against available GP, check Drop only rejects it and confirm a manual re-lock survives later fills.
 
 - [ ] Start a named boss goal. Verify the first [game message](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/events/ChatMessage.html) adds one kill, a multi-stack drop adds one loot event and the overlay agrees. Test a nonmatching source, pause, world hop and session reset.
 - [ ] Check prioritization, progress bars, optional rate and auto-completion. Repeat a completed goal and check its older totals. Confirm the equipment ownership filter distinguishes unknown from absent before the bank is opened.
-- [ ] Confirm the GE review explains exclusions and preserves the dismissal in History. Compare filtered ledger totals to actual confirmed fills.
+- [ ] Collect a completed split sale in one payout. Check for one signed ledger row and no review badge. Verify that unverified sales leave the wallet unchanged.
 
 - [ ] With a locked gear item in PvM mode, compare the in-game offer quantity and price with the reservation and actual debit. Check all GE slots, a rejected order, a partial fill, cancellation and a second offer. Confirm Drop only still blocks the purchase.
 - [ ] Check a confirmed NPC pickup, manual unlock, quest grant and funded purchase for a single banner with the correct sprite and source. Confirm disabling notifications leaves the progress overlay intact.
@@ -146,3 +146,9 @@ Eat and Drink clicks expire after four ticks and require a matching quantity dec
 For example, 2m in drops, 1m picked up and 150k in consumed supplies gives an estimated 850k session profit. A verified 970k payout for those items credits the PvM wallet once. Neither the pickup valuation nor the profit estimate adds more GP. A sale of pre-run items can generate the same coin movement, so retain Exchange’s lot and payout checks. Keep savings transfers neutral and Drop only free of wallet accounting.
 
 In-game checks still needed. Compare the displayed costs with one food, one potion dose, a ranged kill and a spell cast from a pouch. Bank and re-equip the remaining supplies. Confirm that a sale changes only the wallet, then log out and back in to check that session profit resets. Charges and the realized proceeds from alchemy are outside the estimate.
+
+## Automatic GE settlement
+
+The [offer API](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/GrandExchangeOffer.html) exposes cumulative counts and amounts. The adapter tracks uninterrupted sell offers from a known empty slot. It requires eligible quantities by the first fill and rechecks them on collection. Only a matching observed coin stack on a completed sale can fund the wallet. No tax estimate is used. The plugin never collects items or interacts with the game for the player.
+
+Split payouts are allocated across the original fill references so older journals remain readable. Validation runs before any debit to the loot lots. Finances groups the resulting credits into one payment. Live tracking releases unused fill records immediately. Old manual decisions replay with the original checks before leftover evidence is discarded. A missing payout never creates a follow-up task.
