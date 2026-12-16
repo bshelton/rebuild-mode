@@ -10,7 +10,7 @@ Based on the [official template](https://github.com/runelite/example-plugin/tree
 | M3 implemented | Pickup valuation, supply costs, funded buys, quest scans, goal queue, session and lifetime stats, KC, optional probability and filters | In-game checks for transaction timing, KC formats, filter coverage and UI |
 | M4 in progress | CI, packaging tests, dashboard performance pass, release checklist and local recovery | Accessibility, export, live performance and release review |
 
-## Unreleased pickup coverage
+## Version 0.4.1 pickup verification
 
 - [ ] Take drake bones into a partly filled heavy bone sack, empty it, then test normal backpack pickup with the sack full. Check each gain pays once.
 - [ ] Pickpocket, open coin pouches, loot a Thieving chest and open a clue casket. Compare Loot and Finances to the actual gains. Leave a ground reward behind and check that it earns no credit.
