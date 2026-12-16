@@ -23,7 +23,7 @@ public interface RebuildModeConfig extends Config
 	}
 
 	@ConfigItem(keyName = "autoPickups", name = "Auto-confirm pickups",
-		description = "Confirm exact NPC drop matches after Take and an inventory gain. Credit matched coins automatically.")
+		description = "Track NPC loot after Take and an inventory gain. Matched coins fund the PvM wallet.")
 	default boolean autoPickups()
 	{
 		return true;
@@ -35,8 +35,8 @@ public interface RebuildModeConfig extends Config
 		return false;
 	}
 
-	@ConfigItem(keyName = "geRestriction", name = "GE buy restriction",
-		description = "Block locked purchases. PvM rebuild allows new gear offers covered by available eligible GP.")
+	@ConfigItem(keyName = "geRestriction", name = "PvM GE buy restriction",
+		description = "PvM allows funded gear purchases. Drop only always requires an unlock before buying any item.")
 	default GeRestriction geRestriction()
 	{
 		return GeRestriction.GEAR;

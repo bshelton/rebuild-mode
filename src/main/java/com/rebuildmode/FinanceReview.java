@@ -97,7 +97,7 @@ final class FinanceReview extends JPanel
 		}
 		else if (Exchange.available(view.lots, fill) < fill.getQuantity())
 		{
-			reason = String.format("Confirmed loot covers %,d of %,d. Review pickups or dismiss this sale.",
+			reason = String.format("Tracked pickups cover %,d of %,d. Dismiss and log any eligible income separately.",
 				Exchange.available(view.lots, fill), fill.getQuantity());
 		}
 		detail.setText(reason == null ? "Confirm collection and attribution before updating eligible GP." : reason);

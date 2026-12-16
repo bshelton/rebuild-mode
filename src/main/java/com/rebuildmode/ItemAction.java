@@ -1,6 +1,7 @@
 package com.rebuildmode;
 
 import java.util.List;
+import java.util.function.Consumer;
 import static com.rebuildmode.Rebuild.Kind.*;
 
 enum ItemAction
@@ -27,6 +28,20 @@ enum ItemAction
 		return view.goals.contains(id)
 			? List.of(permission, view.grind == id ? STOP_GRIND : START_GRIND, REMOVE)
 			: List.of(permission, ADD);
+	}
+
+	void applyFromMenu(Rebuild state, int id, String name, Consumer<String> chat)
+	{
+		// A pickup may have changed the permission while the menu was open.
+		if ((this == UNLOCK && state.unlocked(id)) || (this == LOCK && !state.unlocked(id)))
+		{
+			return;
+		}
+		apply(state, id, name, "");
+		if (this == UNLOCK || this == LOCK)
+		{
+			chat.accept("Rebuild Mode: " + (this == UNLOCK ? "Unlocked " : "Re-locked ") + name + ".");
+		}
 	}
 
 	void apply(Rebuild state, int id, String name, String note)

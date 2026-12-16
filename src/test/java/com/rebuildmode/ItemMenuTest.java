@@ -1,5 +1,6 @@
 package com.rebuildmode;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import net.runelite.api.MenuAction;
@@ -68,6 +69,24 @@ public class ItemMenuTest
 		STOP_GRIND.apply(state, id, "Helm", "");
 		REMOVE.apply(state, id, "Helm", "");
 		assertEquals(List.of(UNLOCK, ADD), options());
+	}
+
+	@Test
+	public void menuPermissionsRecordEmptyNotesAndConfirmEachChangeOnce()
+	{
+		state.start("Drop only", List.of(), 0);
+		List<String> chat = new ArrayList<>();
+		ADD.applyFromMenu(state, id, "Helm", chat::add);
+		assertTrue(chat.isEmpty());
+		UNLOCK.applyFromMenu(state, id, "Helm", chat::add);
+		assertTrue(state.unlocked(id));
+		assertEquals("", state.permissions.get(id).note);
+		UNLOCK.applyFromMenu(state, id, "Helm", chat::add);
+		LOCK.applyFromMenu(state, id, "Helm", chat::add);
+		LOCK.applyFromMenu(state, id, "Helm", chat::add);
+		assertFalse(state.unlocked(id));
+		assertEquals("", state.permissions.get(id).note);
+		assertEquals(List.of("Rebuild Mode: Unlocked Helm.", "Rebuild Mode: Re-locked Helm."), chat);
 	}
 
 	@Test

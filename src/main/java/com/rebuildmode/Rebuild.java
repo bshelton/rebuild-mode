@@ -55,6 +55,9 @@ final class Rebuild
 	final Map<String, Event> pending = new LinkedHashMap<>();
 	final Set<String> quantityOnly = new LinkedHashSet<>();
 	final Map<String, LootLot> lots = new LinkedHashMap<>();
+	final Map<String, Long> savings = new LinkedHashMap<>();
+	private static final String POT = "savings/";
+	long savedGp;
 	// The client thread publishes immutable collections to Swing and the save queue.
 	// Timer, sprite and inventory changes can reuse the last loot snapshots.
 	private List<Event> savedPending;
@@ -111,6 +114,51 @@ final class Rebuild
 	long availableGp()
 	{
 		return balance - exchange.reserved();
+	}
+
+	boolean wallet()
+	{
+		return run > 0 && "PvM rebuild".equals(rule);
+	}
+
+	boolean dropOnly()
+	{
+		return run > 0 && "Drop only".equals(rule);
+	}
+
+	void acquired(int id)
+	{
+		if (dropOnly() && id > 0 && !unlocked(id))
+		{
+			if (!catalog.contains(id))
+			{
+				apply(Event.action(Kind.TRACK, id, 0, "", "Inventory gain"));
+			}
+			apply(Event.action(Kind.MANUAL_UNLOCK, id, 0, "inventory", "Obtained during Drop only"));
+		}
+	}
+
+	// A transfer is a signed adjustment to spendable GP. Keep the existing
+	// journal format so older clients still respect the reduced budget.
+	static boolean transfer(Event event)
+	{
+		return event.kind == Kind.ADJUST_GP && event.reference.startsWith(POT);
+	}
+
+	void moveSavings(String name, long amount, boolean withdraw)
+	{
+		String pot = name.strip();
+		require(wallet() && amount > 0 && !pot.isBlank() && pot.length() <= 40);
+		for (String existing : savings.keySet())
+		{
+			if (existing.equalsIgnoreCase(pot))
+			{
+				pot = existing;
+				break;
+			}
+		}
+		apply(Event.action(Kind.ADJUST_GP, 0, withdraw ? amount : -amount, POT + pot,
+			(withdraw ? "Withdraw from " : "Save for ") + pot));
 	}
 
 	boolean unlocked(int id)
@@ -263,6 +311,8 @@ final class Rebuild
 				grinds = new Grinds();
 				pending.clear();
 				lots.clear();
+				savings.clear();
+				savedGp = 0;
 				exchange = new Exchange();
 				quantityOnly.clear();
 				grind = 0;
@@ -351,6 +401,22 @@ final class Rebuild
 				require(e.amount != 0 && !e.note.isBlank());
 				long next = Math.addExact(balance, e.amount);
 				require(next >= exchange.reserved());
+				if (transfer(e))
+				{
+					String pot = e.reference.substring(POT.length());
+					require(!pot.isBlank() && pot.length() <= 40 && e.id == 0);
+					long remaining = Math.subtractExact(savings.getOrDefault(pot, 0L), e.amount);
+					require(remaining >= 0);
+					savedGp = Math.subtractExact(savedGp, e.amount);
+					if (remaining == 0)
+					{
+						savings.remove(pot);
+					}
+					else
+					{
+						savings.put(pot, remaining);
+					}
+				}
 				if (e.amount < 0)
 				{
 					exchange.spent(-e.amount);
@@ -364,7 +430,11 @@ final class Rebuild
 	void confirmPickup(String reference, long quantity)
 	{
 		Event drop = pending.get(reference);
-		require(drop != null);
+		require(drop != null && quantity > 0 && quantity <= drop.amount);
+		if (dropOnly() && !catalog.contains(drop.id))
+		{
+			apply(Event.action(Kind.TRACK, drop.id, 0, "", drop.note));
+		}
 		apply(new Event(System.currentTimeMillis(), Kind.PICKUP, drop.id, drop.raw, quantity, reference, drop.note));
 	}
 

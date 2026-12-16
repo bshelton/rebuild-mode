@@ -1,9 +1,11 @@
 package com.rebuildmode;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.Value;
@@ -37,73 +39,124 @@ final class Possessions
 	private Map<Integer, Long> bank;
 	private Map<Integer, Long> rawInventory;
 	private static final int MAX_AGE = 200;
-	private final Map<String, Integer> observed = new LinkedHashMap<>();
-	private final Map<String, Long> suggestions = new HashMap<>();
+	@Value
+	private static class Candidate
+	{
+		int tick;
+		long price;
+	}
+
+	private final Map<String, Candidate> observed = new LinkedHashMap<>();
+	private long pickedValue;
+	private boolean unknownPrice;
+	private int equipmentTick = -1;
+	private Map<Integer, Long> previousEquipment;
 	private final Map<Integer, Integer> lastWarning = new HashMap<>();
 	private Set<Integer> wornLocked = Set.of();
-	private int takeId = -1;
-	private int takeTick;
-	private boolean autoConfirm;
+	@Value
+	private static class Take
+	{
+		int canonical;
+		int tick;
+		boolean auto;
+	}
+
+	private final Map<Integer, Take> takes = new LinkedHashMap<>();
 
 	Snapshot snapshot()
 	{
 		return new Snapshot(inventory, equipment, bank);
 	}
 
-	void candidate(Rebuild.Event event, int tick)
+	void candidate(Rebuild.Event event, int tick, long price)
 	{
-		// Arrival order lets us retire old matching evidence without scanning the review queue.
-		Iterator<Integer> times = observed.values().iterator();
-		while (times.hasNext() && tick - times.next() > MAX_AGE)
+		Iterator<Candidate> times = observed.values().iterator();
+		while (times.hasNext() && tick - times.next().tick > MAX_AGE)
 		{
 			times.remove();
 		}
-		observed.put(event.reference, tick);
+		observed.put(event.reference, new Candidate(tick, price));
 	}
 
-	Map<String, Long> suggestions(Rebuild state)
+	String pickedEstimate()
 	{
-		suggestions.keySet().retainAll(state.pending.keySet());
-		return Map.copyOf(suggestions);
+		return String.format("%,d", pickedValue) + (unknownPrice ? " + unknown" : "");
+	}
+
+	void resetInventory()
+	{
+		rawInventory = null;
+		takes.clear();
 	}
 
 	void take(int raw, int tick, boolean autoConfirm)
 	{
-		this.autoConfirm = autoConfirm;
-		takeId = raw;
-		takeTick = tick;
+		take(raw, raw, tick, autoConfirm);
+	}
+
+	void take(int raw, int canonical, int tick, boolean autoConfirm)
+	{
+		takes.values().removeIf(take -> tick - take.tick > 8);
+		takes.put(raw, new Take(canonical, tick, autoConfirm));
 	}
 
 	boolean update(Location location, Map<Integer, Long> counts, Map<Integer, Long> raw, int tick,
-		boolean bankOpen, Rebuild state)
+		boolean transfer, Rebuild state)
 	{
 		Map<Integer, Long> next = Map.copyOf(counts);
 		switch (location)
 		{
 			case BANK:
-				takeId = -1;
+				takes.clear();
 				boolean bankChanged = !next.equals(bank);
 				bank = next;
 				return bankChanged;
 			case EQUIPMENT:
 				boolean wornChanged = !next.equals(equipment);
+				previousEquipment = equipment;
+				equipmentTick = tick;
 				equipment = next;
 				return wornChanged;
 			case INVENTORY:
 				boolean changed = !next.equals(inventory);
-				if (rawInventory != null && !bankOpen && takeId > 0 && tick >= takeTick && tick - takeTick <= 8)
+				if (transfer || rawInventory == null)
 				{
+					takes.clear();
+				}
+				else if (state.dropOnly())
+				{
+					// Compare canonical quantities, so noting or moving worn gear
+					// into the inventory does not count as a new acquisition.
+					for (Map.Entry<Integer, Long> item : next.entrySet())
+					{
+						int id = item.getKey();
+						if (item.getValue() > inventory.getOrDefault(id, 0L)
+							&& (equipment == null || !equipment.containsKey(id))
+							&& (previousEquipment == null || tick - equipmentTick > 1 || !previousEquipment.containsKey(id))
+							&& takes.values().stream().noneMatch(take -> take.canonical == id && tick - take.tick <= 8))
+						{
+							state.acquired(id);
+						}
+					}
+				}
+				Iterator<Map.Entry<Integer, Take>> clicks = takes.entrySet().iterator();
+				while (clicks.hasNext())
+				{
+					Map.Entry<Integer, Take> click = clicks.next();
+					int takeId = click.getKey();
+					Take take = click.getValue();
+					if (tick < take.tick || tick - take.tick > 8)
+					{
+						clicks.remove();
+						continue;
+					}
 					long delta = raw.getOrDefault(takeId, 0L) - rawInventory.getOrDefault(takeId, 0L);
 					if (delta > 0)
 					{
-						matchPickup(state, tick, delta);
-						takeId = -1;
+						matchPickup(state, tick, delta, takeId, take);
+						clicks.remove();
 						changed = true;
 					}
-				}
-				if (bankOpen)
-				{
-					takeId = -1;
 				}
 				rawInventory = Map.copyOf(raw);
 				inventory = next;
@@ -113,40 +166,57 @@ final class Possessions
 		}
 	}
 
-	// Match only one recent, exact raw variant. A click and net gain are clues, never proof.
-	private void matchPickup(Rebuild state, int tick, long delta)
+	// Match only the observed inventory gain. Prefer the latest matching
+	// drops and never infer that an entire pile was picked up.
+	private void matchPickup(Rebuild state, int tick, long delta, int takeId, Take take)
 	{
-		String match = null;
-		for (Map.Entry<String, Integer> entry : observed.entrySet())
+		if (!take.auto && !state.dropOnly())
+		{
+			return;
+		}
+		List<Rebuild.Event> matches = new ArrayList<>();
+		long available = 0;
+		for (Map.Entry<String, Candidate> entry : observed.entrySet())
 		{
 			Rebuild.Event drop = state.pending.get(entry.getKey());
-			if (drop == null || drop.raw != takeId || entry.getValue() > takeTick || tick - entry.getValue() > MAX_AGE)
+			Candidate candidate = entry.getValue();
+			if (drop == null || drop.raw != takeId || candidate.tick > take.tick || tick - candidate.tick > MAX_AGE)
 			{
 				continue;
 			}
-			if (match != null || delta > drop.amount)
-			{
-				return;
-			}
-			match = entry.getKey();
+			matches.add(drop);
+			available += drop.amount;
 		}
-		if (match != null)
+		if (available < delta)
 		{
-			Rebuild.Event drop = state.pending.get(match);
-			boolean coins = drop.raw == ItemID.COINS && drop.id == ItemID.COINS;
-			if (!autoConfirm || delta != drop.amount || suggestions.containsKey(match)
-				|| (coins && state.balance > Long.MAX_VALUE - delta))
-			{
-				suggestions.putIfAbsent(match, delta);
-				return;
-			}
-			observed.remove(match);
-			state.confirmPickup(match, delta);
+			state.acquired(take.canonical);
+			return;
+		}
+		boolean coins = state.wallet() && takeId == ItemID.COINS;
+		if (coins && state.balance > Long.MAX_VALUE - delta)
+		{
+			return;
+		}
+		for (int i = matches.size() - 1; i >= 0 && delta > 0; i--)
+		{
+			Rebuild.Event drop = matches.get(i);
+			long quantity = Math.min(drop.amount, delta);
+			long price = observed.remove(drop.reference).price;
+			state.confirmPickup(drop.reference, quantity);
 			if (coins)
 			{
-				state.apply(Rebuild.Event.action(Rebuild.Kind.CREDIT_COINS, drop.id, delta, match,
+				state.apply(Rebuild.Event.action(Rebuild.Kind.CREDIT_COINS, drop.id, quantity, drop.reference,
 					"Auto pickup | " + drop.note));
 			}
+			if (price <= 0 || quantity > (Long.MAX_VALUE - pickedValue) / price)
+			{
+				unknownPrice = true;
+			}
+			else
+			{
+				pickedValue += price * quantity;
+			}
+			delta -= quantity;
 		}
 	}
 

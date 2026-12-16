@@ -210,8 +210,12 @@ final class GoalsPanel extends JPanel
 		source.addItem("");
 		g.getMonsters().stream().sorted().forEach(source::addItem);
 		source.setSelectedItem(g.getSource());
-		JComboBox<String> mode = new JComboBox<>(new String[]{"Item only", "Observed kills", "Eligible GP balance"});
-		mode.setSelectedIndex(g.getTarget() < 0 ? 2 : g.getTarget() > 0 ? 1 : 0);
+		JComboBox<String> mode = new JComboBox<>(new String[]{"Item only", "Observed kills"});
+		if (v.wallet)
+		{
+			mode.addItem("Available GP balance");
+		}
+		mode.setSelectedIndex(v.wallet && g.getTarget() < 0 ? 2 : g.getTarget() > 0 ? 1 : 0);
 		JTextField amount = new JTextField(g.getTarget() == 0 ? "" : String.valueOf(Math.abs(g.getTarget())));
 		JTextField rate = new JTextField(g.getRate() == 0 ? "" : String.valueOf(g.getRate()));
 		JCheckBox auto = new JCheckBox("Complete when unlocked", g.isAuto());

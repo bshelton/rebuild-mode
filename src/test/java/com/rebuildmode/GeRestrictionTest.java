@@ -46,13 +46,28 @@ public class GeRestrictionTest
 	@Test
 	public void separatesGearFromCatalogAndSupplies()
 	{
-		state.start("Drop only", List.of(), 0);
+		state.start("PvM rebuild", List.of(), 0);
 		assertTrue(GEAR.blocks(state, 0, unlisted, true));
 		assertFalse(TRACKED.blocks(state, 0, unlisted, true));
 		assertTrue(TRACKED.blocks(state, 0, tracked, true));
 		assertTrue(GEAR.blocks(state, 0, tracked, false));
 		assertFalse(GEAR.blocks(state, 0, ItemID.COINS, false));
 		assertTrue(ALL.blocks(state, 0, ItemID.COINS, false));
+	}
+
+	@Test
+	public void dropOnlyRequiresFirstAcquisitionAcrossAllPvmSettings()
+	{
+		state.start("Drop only", List.of(), 0);
+		int supply = ItemID.DRAGON_BONES;
+		for (GeRestriction scope : values())
+		{
+			assertTrue(scope.blocks(state, 0, supply, false));
+			assertFalse(scope.blocks(state, 1, supply, false));
+		}
+		state.acquired(supply);
+		assertFalse(ALL.blocks(state, 0, supply, false));
+		assertFalse(state.exchange.canFund(state, 0, tracked, 1, 1));
 	}
 
 	@Test

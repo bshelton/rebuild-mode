@@ -41,7 +41,7 @@ final class RebuildPanel extends PluginPanel
 		status.setText(ready ? view.progress + " tracked unlocks" : message);
 		grind.setText(ready ? view.current() : "");
 		kills.setText(ready && view.active != null ? "KC " + view.totalKc + " · Session " + view.sessionKc : "");
-		gp.setText(ready ? view.gp + " eligible GP" : "");
+		gp.setText(ready && view.wallet ? view.gp + " available GP" : "");
 		long pending = ready ? view.fills.stream().filter(fill -> !fill.isBuy()).count() : 0;
 		sales.setText(pending == 0 ? "" : "Finances · " + pending + (pending == 1 ? " sale" : " sales") + " to review");
 	}

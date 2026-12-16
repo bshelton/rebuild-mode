@@ -32,12 +32,18 @@ final class ContainerTracker
 
 	private boolean bankOpen()
 	{
-		Widget bank = client.getWidget(InterfaceID.Bankmain.ITEMS);
-		return bank != null && !bank.isHidden();
+		return visible(InterfaceID.Bankmain.ITEMS);
+	}
+
+	private boolean visible(int component)
+	{
+		Widget widget = client.getWidget(component);
+		return widget != null && !widget.isHidden();
 	}
 
 	void baseline(Possessions possessions, Rebuild state)
 	{
+		possessions.resetInventory();
 		update(InventoryID.INV, client.getItemContainer(InventoryID.INV), possessions, state);
 		update(InventoryID.WORN, client.getItemContainer(InventoryID.WORN), possessions, state);
 		if (bankOpen())
@@ -90,7 +96,9 @@ final class ContainerTracker
 			wornGear = new HashSet<>(counts.keySet());
 			wornGear.removeIf(id -> !gear.containsKey(id));
 		}
-		return possessions.update(location, counts, rawCounts, client.getTickCount(), bankOpen(), state);
+		boolean transfer = bankOpen() || visible(InterfaceID.GeOffers.UNIVERSE) || visible(InterfaceID.GeCollect.UNIVERSE)
+			|| visible(InterfaceID.Trademain.UNIVERSE) || visible(InterfaceID.Tradeconfirm.UNIVERSE);
+		return possessions.update(location, counts, rawCounts, client.getTickCount(), transfer, state);
 	}
 
 	private int identify(int raw)

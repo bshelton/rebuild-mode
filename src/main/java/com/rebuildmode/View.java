@@ -16,8 +16,12 @@ final class View
 	final String gp;
 	final long balance;
 	final long reserved;
+	final long savedGp;
+	final Map<String, Long> savings;
 	final List<Exchange.Fill> fills;
 	final String loot;
+	final String picked;
+	final boolean wallet;
 	final int grind;
 	final List<Grinds.Goal> queue;
 	final Grinds.Goal active;
@@ -30,9 +34,7 @@ final class View
 	final Set<Integer> goals;
 	final Map<Integer, Rebuild.Event> permissions;
 	final List<Rebuild.Event> pending;
-	final Set<String> quantityOnly;
 	final Map<String, LootLot> lots;
-	final Map<String, Long> suggestions;
 	final Possessions.Snapshot possessions;
 	final List<Rebuild.Event> history;
 	final Map<Integer, String> names;
@@ -55,13 +57,17 @@ final class View
 		run = state.run;
 		runCount = state.runCount;
 		rule = state.rule;
+		wallet = state.wallet();
 		catalog = List.copyOf(state.catalog);
 		progress = catalog.stream().filter(state::unlocked).count() + " / " + catalog.size();
 		balance = state.availableGp();
 		reserved = state.exchange.reserved();
-		fills = List.copyOf(state.exchange.pending.values());
+		savedGp = state.savedGp;
+		savings = Map.copyOf(state.savings);
+		fills = wallet ? List.copyOf(state.exchange.pending.values()) : List.of();
 		gp = String.format("%,d", balance);
 		loot = session.estimate();
+		picked = session.possessions.pickedEstimate();
 		grind = state.grind;
 		queue = state.grinds.snapshot(state);
 		active = queue.stream().filter(g -> g.getId() == grind).findFirst().orElse(null);
@@ -77,9 +83,7 @@ final class View
 		goals = Set.copyOf(state.goals);
 		permissions = Map.copyOf(state.permissions);
 		pending = state.pendingSnapshot();
-		quantityOnly = Set.copyOf(state.quantityOnly);
 		lots = state.lotSnapshot();
-		suggestions = session.possessions.suggestions(state);
 		possessions = session.possessions.snapshot();
 		history = state.historySnapshot();
 	}

@@ -74,7 +74,7 @@ final class Dashboard
 	private final JComboBox<String> style = new JComboBox<>(new String[]{"All styles", "Melee", "Ranged", "Magic"});
 	private final JComboBox<String> slot = new JComboBox<>();
 	private final JComboBox<String> owned = new JComboBox<>(new String[]{"Any ownership", "Seen", "Absent", "Unknown"});
-	private final JComboBox<String> moneyFilter = new JComboBox<>(new String[]{"All entries", "Credits", "Debits", "Manual", "Grand Exchange"});
+	private final JComboBox<String> moneyFilter = new JComboBox<>(new String[]{"All entries", "Income", "Spending", "Manual", "Grand Exchange", "Savings"});
 	private final DropSourcesPanel drops = new DropSourcesPanel();
 	private final GoalsPanel goals = new GoalsPanel(() ->
 	{
@@ -83,7 +83,8 @@ final class Dashboard
 		search.requestFocusInWindow();
 	}, this::showDrops);
 	private final JTextArea history = area();
-	private final JLabel reserved = new JLabel();
+	private final JLabel account = new JLabel();
+	private final JButton withdraw = button("Withdraw", () -> transfer(true));
 	private final FinanceReview transactions = new FinanceReview();
 	private final JTextArea ledger = area();
 	private View view;
@@ -176,15 +177,18 @@ final class Dashboard
 		footer.add(paging, BorderLayout.CENTER);
 		equipmentPage.add(footer, BorderLayout.SOUTH);
 		tabs.addTab("Equipment", equipmentPage);
-		tabs.addTab("Review", review);
+		tabs.addTab("Loot", review);
 		JPanel finances = row();
-		finances.add(button("Adjust eligible GP", this::adjust));
+		finances.add(button("Add income", () -> adjust(true)));
+		finances.add(button("Log expense", () -> adjust(false)));
+		finances.add(button("Save GP", () -> transfer(false)));
+		finances.add(withdraw);
 		finances.add(moneyFilter);
-		finances.add(reserved);
 		moneyFilter.addActionListener(e -> refreshJournal(true));
 		JPanel financeHeader = new JPanel(new BorderLayout(0, 8));
-		financeHeader.add(finances, BorderLayout.NORTH);
-		financeHeader.add(transactions, BorderLayout.CENTER);
+		financeHeader.add(account, BorderLayout.NORTH);
+		financeHeader.add(finances, BorderLayout.CENTER);
+		financeHeader.add(transactions, BorderLayout.SOUTH);
 		tabs.addTab("Finances", page(financeHeader, new JScrollPane(ledger)));
 		tabs.addTab("Goals", goals);
 		JPanel audit = row();
@@ -365,12 +369,13 @@ final class Dashboard
 			goals.showView(null);
 			drops.release();
 			history.setText("");
-			ledger.setText("");
+			account.setText("");
 			cards.removeAll();
 			resetFilters();
 			findHistory.setText("");
 			moneyFilter.setSelectedIndex(0);
 			tabs.setSelectedIndex(0);
+			ledger.setText("");
 		}
 		if (setupWindow != null && view != null)
 		{
@@ -386,15 +391,15 @@ final class Dashboard
 		tabs.setVisible(ready || archived);
 		for (int i = 0; i < tabs.getTabCount(); i++)
 		{
-			tabs.setEnabledAt(i, ready || i == 4);
+			tabs.setEnabledAt(i, i == 4 || (ready && (i != 2 || view.wallet)));
 		}
 		if (archived)
 		{
-			tabs.setTitleAt(1, "Review");
+			tabs.setTitleAt(1, "Loot");
 			tabs.setSelectedIndex(4);
 		}
-		stats.setText(ready ? view.progress + " unlocked    |    " + view.gp + " GP available    |    "
-			+ view.loot + " loot est.    |    " + view.current()
+		stats.setText(ready ? view.progress + " unlocked    |    " + (view.wallet ? view.gp + " GP available    |    " : "")
+			+ "Session est.   " + view.loot + " dropped   ·   " + view.picked + " picked up    |    " + view.current()
 			: view == null ? "" : "Choose starting GP and unlocks from your bank, inventory, equipment or Collection Log.");
 		stats.setToolTipText(stats.getText());
 		if (view == null)
@@ -414,13 +419,13 @@ final class Dashboard
 		stale[0] |= imagesChanged || !view.catalog.equals(previous.catalog) || !view.permissions.equals(previous.permissions)
 			|| !view.goals.equals(previous.goals) || view.grind != previous.grind
 			|| !previous.possessions.equals(view.possessions) || previous.equipment.size() != view.equipment.size();
-		stale[1] |= imagesChanged || lootChanged || !view.suggestions.equals(previous.suggestions)
+		stale[1] |= imagesChanged || lootChanged || !view.picked.equals(previous.picked) || !view.loot.equals(previous.loot)
 			|| !view.permissions.equals(previous.permissions) || !view.catalog.equals(previous.catalog);
 		stale[2] |= reset || moneyChanged || previous.reserved != view.reserved || !view.fills.equals(previous.fills)
 			|| (!view.fills.isEmpty() && lootChanged);
 		stale[3] |= imagesChanged || view.grind != previous.grind || previous.balance != view.balance || !view.queue.equals(previous.queue);
 		stale[4] |= journalChanged;
-		tabs.setTitleAt(1, ready ? "Review (" + view.pending.size() + ")" : "Review");
+		tabs.setToolTipTextAt(2, ready && !view.wallet ? "Wallet and savings are only used in PvM rebuild." : null);
 		tabs.setTitleAt(2, ready && !view.fills.isEmpty() ? "Finances (" + view.fills.size() + ")" : "Finances");
 		tabs.setTitleAt(3, ready ? "Goals (" + view.goals.size() + ")" : "Goals");
 		renderSelected();
@@ -444,7 +449,10 @@ final class Dashboard
 			case 0: refreshCards(); break;
 			case 1: review.showView(view); break;
 			case 2:
-				reserved.setText(view.reserved > 0 ? String.format("%,d GP reserved", view.reserved) : "");
+				account.setText(String.format("Available  %,d GP      |      Savings  %,d GP      |      GE holds  %,d GP",
+					view.balance, view.savedGp, view.reserved));
+				account.setForeground(RunSetup.MINT);
+				withdraw.setEnabled(!view.savings.isEmpty());
 				transactions.updateView(view);
 				refreshJournal(true);
 				break;
@@ -645,7 +653,7 @@ final class Dashboard
 		}
 	}
 
-	void itemAction(View v, int id, String name, ItemAction action)
+	private void itemAction(View v, int id, String name, ItemAction action)
 	{
 		String reason = "";
 		if (action == ItemAction.UNLOCK || action == ItemAction.LOCK)
@@ -715,8 +723,12 @@ final class Dashboard
 					}
 					continue;
 				}
-				String line = "Run " + run + "    " + date(e) + "    " + e.kind + "    "
+				boolean transfer = Rebuild.transfer(e);
+				String action = transfer ? "SAVINGS" : e.kind == MANUAL_UNLOCK && "inventory".equals(e.reference)
+					? "OBTAINED" : e.kind.name();
+				String line = "Run " + run + "    " + date(e) + "    " + action + "    "
 					+ (e.kind == CLEAR ? "" : money ? String.format("%+,d GP", e.kind == GE_BUY ? -e.amount : e.amount)
+						: e.kind == ADJUST_GP ? String.format("%+,d GP", e.amount)
 						: e.kind == BOSS_KC ? "Observed KC " + e.amount
 						: e.kind == GOAL_SETTINGS ? view.name(e.id) + " | Target " + Math.abs(e.amount)
 							+ (e.amount < 0 ? " GP" : " KC") + " | " + e.reference
@@ -734,15 +746,9 @@ final class Dashboard
 						result.append(line);
 					}
 				}
-				if (finance)
+				if (finance && showTransaction(e, moneyFilter.getSelectedIndex()))
 				{
-					int mode = moneyFilter.getSelectedIndex();
-					boolean debit = e.kind == GE_BUY || e.amount < 0;
-					if (mode == 0 || (mode == 1 && !debit && e.amount > 0) || (mode == 2 && debit)
-						|| (mode == 3 && e.kind == ADJUST_GP) || (mode == 4 && (e.kind == GE_BUY || e.kind == GE_SELL)))
-					{
-						result.append(line);
-					}
+					result.append(line);
 				}
 				if (e.kind == START)
 				{
@@ -787,8 +793,9 @@ final class Dashboard
 		}
 		Object[] message = {
 			"End run " + current.run + " for " + current.player + " and return to setup?",
-			"This clears active unlocks, goals, pending reviews and " + current.gp + " available GP.",
-			"Any GP holds will be cleared. Open GE offers remain in the game.",
+			"This clears active unlocks and goals.",
+			current.wallet ? String.format("Clear %,d available GP, %,d saved GP and GE holds.", current.balance, current.savedGp)
+				: "The next run starts with its own unlocks.",
 			"History stays available. Your in-game items, coins and existing GE offers are unchanged."
 		};
 		if (JOptionPane.showOptionDialog(frame, message, "Clear current run?",
@@ -829,26 +836,86 @@ final class Dashboard
 		dialog.setVisible(true);
 	}
 
-	private void adjust()
+	private static boolean showTransaction(Rebuild.Event event, int mode)
+	{
+		if (Rebuild.transfer(event))
+		{
+			return mode == 0 || mode == 5;
+		}
+		switch (mode)
+		{
+			case 0: return true;
+			case 1: return event.kind != START && event.kind != GE_BUY && event.amount > 0;
+			case 2: return event.kind == GE_BUY || event.amount < 0;
+			case 3: return event.kind == ADJUST_GP;
+			case 4: return event.kind == GE_BUY || event.kind == GE_SELL;
+			default: return false;
+		}
+	}
+
+	private void adjust(boolean income)
 	{
 		View v = view;
 		JTextField amount = new JTextField();
 		JTextField reason = new JTextField();
-		if (confirm("Manual GP adjustment", new Object[]{"Signed whole GP amount (negative for expense)", amount, "Reason", reason}))
+		String title = income ? "Add income" : "Log expense";
+		while (confirm(title, new Object[]{income ? "Only include GP you have not already credited from coins or sales."
+			: "Available to spend: " + v.gp + " GP", "Amount in GP (e.g. 250k)", amount,
+			income ? "Source (optional, e.g. Fishing)" : "Reason (optional)", reason}))
 		{
 			try
 			{
-				long value = Long.parseLong(amount.getText().trim());
+				long value = RunSetup.parseGP(amount.getText());
 				String note = reason.getText().trim();
-				if (value == 0 || note.isBlank())
+				if (value == 0 || (!income && value > v.balance))
 				{
 					throw new NumberFormatException();
 				}
-				v.edit.accept(s -> s.apply(Rebuild.Event.action(ADJUST_GP, 0, value, "", note)));
+				v.edit.accept(s -> s.apply(Rebuild.Event.action(ADJUST_GP, 0, income ? value : -value, "",
+					note.isBlank() ? title : note)));
+				return;
 			}
 			catch (NumberFormatException ex)
 			{
-				alert("Enter a nonzero whole amount and a reason.");
+				alert(income ? "Enter a positive GP amount." : "Enter a positive amount within your available GP.");
+			}
+		}
+	}
+
+	private void transfer(boolean withdrawing)
+	{
+		View v = view;
+		JComboBox<String> pots = new JComboBox<>();
+		pots.setEditable(!withdrawing);
+		v.savings.keySet().stream().sorted(String.CASE_INSENSITIVE_ORDER).forEach(pots::addItem);
+		JLabel balance = new JLabel();
+		Runnable showBalance = () -> balance.setText(String.format("In this pot: %,d GP",
+			v.savings.getOrDefault(String.valueOf(pots.getSelectedItem()), 0L)));
+		if (pots.getItemCount() > 0)
+		{
+			showBalance.run();
+		}
+		pots.addActionListener(e -> showBalance.run());
+		JTextField amount = new JTextField();
+		String title = withdrawing ? "Withdraw to available GP" : "Move available GP to savings";
+		while (confirm(title, new Object[]{"Available: " + v.gp + " GP. No in-game coins move.",
+			withdrawing ? "Savings pot" : "Choose a pot or type a new name", pots, balance, "Amount in GP", amount}))
+		{
+			String name = (withdrawing ? pots.getSelectedItem() : pots.getEditor().getItem()).toString().strip();
+			try
+			{
+				long value = RunSetup.parseGP(amount.getText());
+				if (name.isEmpty() || name.length() > 40 || value == 0
+					|| value > (withdrawing ? v.savings.getOrDefault(name, 0L) : v.balance))
+				{
+					throw new NumberFormatException();
+				}
+				v.edit.accept(s -> s.moveSavings(name, value, withdrawing));
+				return;
+			}
+			catch (NumberFormatException ex)
+			{
+				alert("Use a pot name of 1–40 characters and a positive amount within the balance.");
 			}
 		}
 	}

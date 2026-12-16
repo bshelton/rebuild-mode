@@ -53,6 +53,7 @@ final class RunSetup extends JPanel
 	private final ButtonGroup rules = new ButtonGroup();
 	private final JLabel gpHint = label("", 12, MUTED);
 	private final JTextField allowance = new JTextField("0", 13);
+	private final List<JComponent> walletControls = new ArrayList<>();
 	private final JComboBox<String> sources = new JComboBox<>();
 	private final JTextField filter = new JTextField(17);
 	private final JLabel help = new JLabel();
@@ -85,7 +86,7 @@ final class RunSetup extends JPanel
 		intro.add(header, BorderLayout.NORTH);
 		JPanel modes = panel(new GridLayout(1, 2, 12, 0));
 		modes.add(mode("PvM rebuild", "Drops and GE buys funded with eligible GP.", true));
-		modes.add(mode("Drop only", "Drops unlock gear. Eligible GP never does.", false));
+		modes.add(mode("Drop only", "Obtain items first, then buy more freely on the GE.", false));
 		intro.add(modes, BorderLayout.CENTER);
 		add(intro, BorderLayout.NORTH);
 
@@ -122,7 +123,7 @@ final class RunSetup extends JPanel
 		add(body, BorderLayout.CENTER);
 
 		JPanel footer = panel(new BorderLayout());
-		footer.add(label("Both modes allow starting gear, confirmed drops and manual overrides.", 12, MUTED), BorderLayout.WEST);
+		footer.add(label("Both modes allow starting gear, automatic pickups and manual overrides.", 12, MUTED), BorderLayout.WEST);
 		JPanel actions = row();
 		actions.add(Dashboard.button("Cancel", this::close));
 		JButton review = Dashboard.button("Review run", this::review);
@@ -179,8 +180,9 @@ final class RunSetup extends JPanel
 			BorderFactory.createEmptyBorder(5, 12, 5, 10)));
 		if (active)
 		{
-			gpHint.setText("Drop only".equals(button.getActionCommand())
-				? "GP tracking only in this mode." : "Funded gear unlocks when the GE purchase fills.");
+			boolean wallet = "PvM rebuild".equals(button.getActionCommand());
+			walletControls.forEach(component -> component.setVisible(wallet));
+			gpHint.setText(wallet ? "Funded gear unlocks when the GE purchase fills." : "No wallet. Earn each GE unlock first.");
 		}
 	}
 
@@ -244,7 +246,9 @@ final class RunSetup extends JPanel
 		}
 		Dashboard.watch(allowance, this::showGP);
 		showGP();
-		for (JComponent part : List.of(label("Starting eligible GP", 16, Color.WHITE), amount, presets, expanded, gpHint,
+		JLabel gpTitle = label("Starting eligible GP", 16, Color.WHITE);
+		walletControls.addAll(List.of(gpTitle, amount, presets, expanded));
+		for (JComponent part : List.of(gpTitle, amount, presets, expanded, gpHint,
 			new JSeparator(), summary))
 		{
 			part.setAlignmentX(LEFT_ALIGNMENT);
@@ -428,10 +432,12 @@ final class RunSetup extends JPanel
 
 	private void review()
 	{
+		String rule = rules.getSelection().getActionCommand();
+		boolean wallet = "PvM rebuild".equals(rule);
 		long gp;
 		try
 		{
-			gp = parseGP(allowance.getText());
+			gp = wallet ? parseGP(allowance.getText()) : 0;
 		}
 		catch (NumberFormatException ex)
 		{
@@ -439,14 +445,13 @@ final class RunSetup extends JPanel
 			return;
 		}
 		List<Choice> selected = selection.snapshot();
-		String rule = rules.getSelection().getActionCommand();
 		Rows reviewRows = new Rows();
 		reviewRows.visible.addAll(selected);
 		reviewTable = new SetupTable(reviewRows, view, false);
 		JScrollPane list = reviewTable.scroll();
 		list.setPreferredSize(new Dimension(540, 34 + Math.min(8, selected.size()) * 44));
 		Object[] content = {label(view.player + "   /   " + rule, 16, GOLD),
-			String.format(Locale.US, "%,d eligible GP   |   %d unlocks", gp, selected.size()),
+			(wallet ? String.format(Locale.US, "%,d eligible GP   |   ", gp) : "") + selected.size() + " unlocks",
 			gpHint.getText(),
 			selected.isEmpty() ? "No starter permissions" : list,
 			view.run > 0 ? "The current run will be archived. Only the choices above carry over."

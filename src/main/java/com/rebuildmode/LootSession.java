@@ -84,7 +84,7 @@ final class LootSession
 			{
 				continue;
 			}
-			possessions.candidate(drop, tick);
+			possessions.candidate(drop, tick, stack.raw == net.runelite.api.gameval.ItemID.COINS ? 1 : stack.price);
 			if (stack.price <= 0)
 			{
 				missing = 1;

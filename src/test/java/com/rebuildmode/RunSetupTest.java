@@ -54,10 +54,12 @@ public class RunSetupTest
 			assertTrue(modes.get(1).isSelected());
 			assertFalse(modes.get(0).isSelected());
 			assertTrue(DashboardTest.find(setup, JLabel.class).stream()
-				.anyMatch(l -> "GP tracking only in this mode.".equals(l.getText())));
+				.anyMatch(l -> "No wallet. Earn each GE unlock first.".equals(l.getText())));
+			assertFalse(gp.getParent().isVisible());
 			assertEquals("1m", gp.getText());
 			assertEquals(true, table.getValueAt(0, 0));
 			modes.get(0).doClick(0);
+			assertTrue(gp.getParent().isVisible());
 			assertTrue(DashboardTest.find(setup, JLabel.class).stream()
 				.anyMatch(l -> "Funded gear unlocks when the GE purchase fills.".equals(l.getText())));
 		});

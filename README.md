@@ -4,8 +4,8 @@ Start a gear rebuild on your existing account without clearing your bank. Choose
 
 ## Choose your rules
 
-- **PvM rebuild** lets you spend eligible GP on locked gear. A qualifying Grand Exchange purchase unlocks the item when the offer fills.
-- **Drop only** lets you unlock gear from confirmed drops. Spending GP never unlocks gear in this mode.
+- **PvM rebuild** uses a virtual GP wallet. Set aside savings, log income or expenses and unlock locked gear when a funded GE purchase fills.
+- **Drop only** uses Bronzeman-style unlocks for gear and supplies. Obtain an item once, then buy more on the GE. Selling it keeps the unlock. This mode has no wallet.
 
 Both modes let you set goals, track your current grind on the overlay and manually correct unlocks.
 
@@ -15,7 +15,7 @@ Open **Drop sources** from an item or goal to compare monsters and drop rates. Y
 
 1. Log in and click the gold lock with the green arrow in RuneLite’s sidebar. Select **Open dashboard → Start run**.
 2. Choose a mode and enter your starting GP. Use `1m` for one million. Pick gear individually or review a gear scan of your bank, inventory, equipment, Collection Log or Achievement Diaries.
-3. Select **Review run → Start run**. Enable RuneLite’s **Loot Tracker** for automatic pickup tracking. Exact matches unlock gear and credit coin drops. Check **Review** for unmatched drops.
+3. Select **Review run → Start run**. Enable RuneLite’s **Loot Tracker**. The **Loot** tab compares estimated drops with matched pickups. Leave unwanted drops behind without reviewing them. Only collected coins and verified sale proceeds automatically fund the PvM wallet.
 
 By default, the GE restriction covers gear. You can also enable equip blocking in Rebuild Mode settings.
 

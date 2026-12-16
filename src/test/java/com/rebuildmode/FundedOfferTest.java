@@ -49,6 +49,53 @@ public class FundedOfferTest
 	}
 
 	@Test
+	public void savingsAndHoldsProtectSeparateAmountsAcrossReload() throws Exception
+	{
+		state.moveSavings("Whip", 300, false);
+		state.moveSavings(" whip ", 100, false);
+		state.moveSavings("Boots", 100, false);
+		assertEquals(500, state.availableGp());
+		assertFalse(order(0, ITEM, 1, 501));
+		assertTrue(order(0, ITEM, 1, 400));
+		reload();
+		assertEquals(100, state.availableGp());
+		assertEquals(500, state.savedGp);
+		assertEquals(Long.valueOf(400), state.savings.get("Whip"));
+		assertEquals(2, state.savings.size());
+		rejectTransfer("Boots", 101, false);
+		rejectTransfer("Whip", 401, true);
+		rejectTransfer("Missing", 1, true);
+		state.moveSavings("Whip", 400, true);
+		reload();
+		assertEquals(500, state.availableGp());
+		assertEquals(100, state.savedGp);
+		assertFalse(state.savings.containsKey("Whip"));
+		assertEquals(400, state.exchange.reserved());
+		state.start("Drop only", List.of(), 0);
+		assertTrue(state.savings.isEmpty());
+		assertEquals(0, state.savedGp);
+		rejectTransfer("Whip", 50, false);
+	}
+
+	private void rejectTransfer(String name, long gp, boolean withdraw)
+	{
+		long available = state.availableGp();
+		long saved = state.savedGp;
+		int size = state.history.size();
+		try
+		{
+			state.moveSavings(name, gp, withdraw);
+			fail("Invalid transfer accepted");
+		}
+		catch (IllegalArgumentException expected)
+		{
+			assertEquals(available, state.availableGp());
+			assertEquals(saved, state.savedGp);
+			assertEquals(size, state.history.size());
+		}
+	}
+
+	@Test
 	public void instantPurchaseDebitsActualPriceOnlyOnce() throws Exception
 	{
 		assertTrue(order(0, ITEM, 2, 400));

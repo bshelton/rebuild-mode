@@ -36,6 +36,10 @@ public enum GeRestriction
 		{
 			return false;
 		}
+		if (state.dropOnly())
+		{
+			return true;
+		}
 		switch (this)
 		{
 			case GEAR:

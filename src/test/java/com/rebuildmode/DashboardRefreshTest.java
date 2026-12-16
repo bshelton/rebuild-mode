@@ -89,6 +89,40 @@ public class DashboardRefreshTest
 	}
 
 	@Test
+	public void transfersStayOutOfIncomeAndSpendingAndDropOnlyHasNoWallet() throws Exception
+	{
+		state.start("PvM rebuild", List.of(), 1000);
+		state.moveSavings("Boots", 500, false);
+		state.moveSavings("Boots", 200, true);
+		state.apply(Rebuild.Event.action(ADJUST_GP, 0, 50, "", "Fishing"));
+		SwingUtilities.invokeAndWait(() ->
+		{
+			Dashboard dashboard = new Dashboard(null);
+			dashboard.update(view(), "");
+			JTabbedPane tabs = find(dashboard.content(), JTabbedPane.class).get(0);
+			tabs.setSelectedIndex(2);
+			JPanel finance = (JPanel) tabs.getComponentAt(2);
+			JTextArea ledger = find(finance, JTextArea.class).get(0);
+			JComboBox<?> selector = find(finance, JComboBox.class).stream()
+				.filter(box -> "Ledger entries".equals(box.getAccessibleContext().getAccessibleName())).findFirst().get();
+			assertEquals(750, view().balance);
+			assertEquals(300, view().savedGp);
+			selector.setSelectedItem("Income");
+			assertTrue(ledger.getText().contains("Fishing"));
+			assertFalse(ledger.getText().contains("Boots"));
+			selector.setSelectedItem("Spending");
+			assertEquals("No matching entries.", ledger.getText());
+			selector.setSelectedItem("Savings");
+			assertEquals(2, ledger.getText().lines().count());
+			state.start("Drop only", List.of(), 0);
+			dashboard.update(view(), "");
+			assertFalse(tabs.isEnabledAt(2));
+			assertEquals("Loot", tabs.getTitleAt(1));
+			assertTrue(ledger.getText().isBlank());
+		});
+	}
+
+	@Test
 	public void historyPagesSearchAllRunsAndHiddenViewsCatchUp() throws Exception
 	{
 		state.start("PvM rebuild", List.of(), 0);

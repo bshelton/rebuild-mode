@@ -141,7 +141,7 @@ public class RebuildModePlugin extends Plugin
 			session.load();
 			return;
 		}
-		if (session.state.run > 0 && session.baselineTicks > 0
+		if (session.state.wallet() && session.baselineTicks > 0
 			&& --session.baselineTicks == 0)
 		{
 			GrandExchangeOffer[] offers = client.getGrandExchangeOffers();
@@ -184,7 +184,7 @@ public class RebuildModePlugin extends Plugin
 	public void onGrandExchangeOfferChanged(GrandExchangeOfferChanged event)
 	{
 		Session session = active;
-		if (session != null && session.ready() && session.state.run > 0 && session.baselineTicks == 0)
+		if (session != null && session.ready() && session.state.wallet() && session.baselineTicks == 0)
 		{
 			int before = session.state.history.size();
 			session.observeOffer(event.getSlot(), event.getOffer(), false);
@@ -205,7 +205,7 @@ public class RebuildModePlugin extends Plugin
 			if (slot >= 0)
 			{
 				var container = event.getItemContainer();
-				if (session.baselineTicks == 0 && container != null && container.count() == 1
+				if (session.state.wallet() && session.baselineTicks == 0 && container != null && container.count() == 1
 					&& container.contains(ItemID.COINS))
 				{
 					session.saleCoins.put(slot, (long) container.count(ItemID.COINS));
@@ -292,19 +292,13 @@ public class RebuildModePlugin extends Plugin
 				continue;
 			}
 			String name = items.getItemComposition(id).getMembersName();
-			int token = session.generation;
 			Menu menu = client.getMenu().createMenuEntry(1).setOption("Rebuild Mode")
 				.setTarget(name).setType(MenuAction.RUNELITE).createSubMenu();
 			for (ItemAction action : ItemAction.options(view, id))
 			{
 				menu.createMenuEntry(0).setOption(action.label).setType(MenuAction.RUNELITE)
-					.onClick(ignored -> SwingUtilities.invokeLater(() ->
-					{
-						if (active == session && session.generation == token)
-						{
-							session.dashboard.itemAction(view, id, name, action);
-						}
-					}));
+					.onClick(ignored -> view.edit.accept(state -> action.applyFromMenu(state, id, name,
+						message -> client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", message, null))));
 			}
 			return;
 		}
@@ -338,7 +332,8 @@ public class RebuildModePlugin extends Plugin
 		{
 			if (session.ready() && session.state.run > 0)
 			{
-				session.loot.possessions.take(event.getId(), client.getTickCount(), config.autoPickups());
+				int raw = event.getId();
+				session.loot.possessions.take(raw, items.canonicalize(raw), client.getTickCount(), config.autoPickups());
 			}
 			return;
 		}
@@ -358,7 +353,7 @@ public class RebuildModePlugin extends Plugin
 			return;
 		}
 		GeRestriction restriction = config.geRestriction();
-		if (restriction == GeRestriction.OFF || !session.ready() || session.state.run == 0)
+		if (!session.ready() || session.state.run == 0 || (restriction == GeRestriction.OFF && session.state.wallet()))
 		{
 			return;
 		}
@@ -376,7 +371,11 @@ public class RebuildModePlugin extends Plugin
 		}
 		String name = items.getItemComposition(id).getMembersName();
 		String reason = name + " is locked in run " + session.state.run + ".";
-		if (gear && "PvM rebuild".equals(session.state.rule))
+		if (session.state.dropOnly())
+		{
+			reason = "Obtain " + name + " before buying it on the GE.";
+		}
+		else if (gear && session.state.wallet())
 		{
 			int slot = client.getVarbitValue(VarbitID.GE_SELECTEDSLOT) - 1;
 			int quantity = client.getVarbitValue(VarbitID.GE_NEWOFFER_QUANTITY);

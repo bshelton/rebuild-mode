@@ -42,6 +42,64 @@ public class LootReconciliationTest
 	}
 
 	@Test
+	public void dropOnlyIgnoresStartingStockTransfersAndUnequipsButLearnsNewSupplies() throws Exception
+	{
+		state.start("Drop only", List.of(), 0);
+		inventory(1, 5, false);
+		assertFalse(state.unlocked(id));
+		inventory(2, 12, true);
+		assertFalse(state.unlocked(id));
+		int helm = ItemID.RUNE_FULL_HELM;
+		held.update(EQUIPMENT, Map.of(helm, 1L), Map.of(), 3, false, state);
+		held.update(EQUIPMENT, Map.of(), Map.of(), 4, false, state);
+		held.update(INVENTORY, Map.of(helm, 1L, id, 12L), Map.of(helm, 1L, id, 12L), 4, false, state);
+		assertFalse(state.unlocked(helm));
+		inventory(5, 13, false);
+		inventory(6, 0, false);
+		Rebuild loaded = replay();
+		assertTrue(loaded.unlocked(id));
+		assertFalse(GeRestriction.ALL.blocks(loaded, 0, id, false));
+		assertEquals(0, loaded.balance);
+	}
+
+	@Test
+	public void dropOnlyUnlocksPickedSuppliesAndCoinsWithoutCreatingIncome() throws Exception
+	{
+		state.start("Drop only", List.of(), 0);
+		inventory(1, 0, false);
+		drop(2);
+		assertFalse(state.unlocked(id));
+		int coins = ItemID.COINS;
+		session.receive(state, 3, 1003, "Dragon", List.of(new LootSession.Stack(coins, coins, 50, 1, false)));
+		held.take(id, 4, true);
+		held.take(coins, 4, true);
+		Map<Integer, Long> amounts = Map.of(id, 10L, coins, 50L);
+		held.update(INVENTORY, amounts, amounts, 5, false, state);
+		Rebuild loaded = replay();
+		assertEquals(0, loaded.balance);
+		assertTrue(loaded.unlocked(id));
+		assertEquals(2, loaded.lots.size());
+		assertEquals("250", held.pickedEstimate());
+	}
+
+	@Test
+	public void combinedCoinStacksCreditOnlyTheActualGainOnce() throws Exception
+	{
+		int coins = ItemID.COINS;
+		inventory(1, 0, false);
+		for (int tick = 2; tick <= 3; tick++)
+		{
+			session.receive(state, tick, 1000 + tick, "Dragon", List.of(new LootSession.Stack(coins, coins, 100, 1, false)));
+		}
+		held.take(coins, 4, true);
+		held.update(INVENTORY, Map.of(coins, 150L), Map.of(coins, 150L), 5, false, state);
+		held.update(INVENTORY, Map.of(coins, 150L), Map.of(coins, 150L), 6, false, state);
+		assertEquals(150, replay().balance);
+		assertEquals("150", held.pickedEstimate());
+		assertEquals("200", session.estimate());
+	}
+
+	@Test
 	public void exactGearPickupUnlocksAndSurvivesReload() throws Exception
 	{
 		int helm = ItemID.RUNE_FULL_HELM;
@@ -72,13 +130,13 @@ public class LootReconciliationTest
 	}
 
 	@Test
-	public void manualModeKeepsExactPickupPending()
+	public void disabledTrackingLeavesTheDropUncredited()
 	{
 		inventory(1, 0, false);
 		String ref = drop(2);
 		held.take(id, 3, false);
 		inventory(4, 10, false);
-		assertEquals(Map.of(ref, 10L), held.suggestions(state));
+		assertTrue(state.pending.containsKey(ref));
 		assertTrue(state.lots.isEmpty());
 	}
 
@@ -95,15 +153,15 @@ public class LootReconciliationTest
 	}
 
 	@Test
-	public void sameSizeRepeatedDropsRemainAmbiguous()
+	public void repeatedDropsOnlyCountOneInventoryGain()
 	{
 		inventory(1, 0, false);
 		drop(2);
 		drop(3);
 		held.take(id, 4, true);
 		inventory(5, 10, false);
-		assertEquals(2, state.pending.size());
-		assertTrue(state.lots.isEmpty());
+		assertEquals(1, state.pending.size());
+		assertEquals(1, state.lots.size());
 	}
 
 	@Test
@@ -114,7 +172,6 @@ public class LootReconciliationTest
 		inventory(3, 5, true);
 		held.take(id, 4, true);
 		inventory(5, 15, true);
-		assertTrue(held.suggestions(state).isEmpty());
 		assertTrue(state.pending.containsKey(ref));
 		assertFalse(state.unlocked(id));
 		assertTrue(state.lots.isEmpty());
@@ -122,20 +179,17 @@ public class LootReconciliationTest
 	}
 
 	@Test
-	public void partialGainIsASuggestionNotAnUnlock() throws Exception
+	public void partialGainOnlyRecordsActualQuantity() throws Exception
 	{
 		inventory(1, 15, false);
 		String ref = drop(2);
 		held.take(id, 3, true);
 		inventory(4, 19, false);
 		inventory(4, 19, false);
-		assertEquals(Map.of(ref, 4L), held.suggestions(state));
-		assertTrue(state.lots.isEmpty());
-		state.confirmPickup(ref, 4);
+		assertTrue(state.pending.isEmpty());
 		assertEquals(4, replay().lots.get(ref).getRemaining());
 		assertEquals(10, replay().lots.get(ref).getDrop().amount);
 		assertEquals("Dragon", replay().lots.get(ref).getDrop().note);
-		assertTrue(held.suggestions(state).isEmpty());
 		assertFalse(state.unlocked(id));
 		assertEquals(0, state.balance);
 	}
@@ -157,7 +211,7 @@ public class LootReconciliationTest
 	}
 
 	@Test
-	public void onlyExactRecentUnambiguousMatchesAreSuggested()
+	public void lateGainIgnoredAndSubsequentPartialGainCounted()
 	{
 		inventory(1, 0, false);
 		drop(2);
@@ -168,8 +222,8 @@ public class LootReconciliationTest
 		drop(19);
 		held.take(id, 20, true);
 		inventory(21, 4, false);
-		assertTrue(held.suggestions(state).isEmpty());
-		assertEquals(2, state.pending.size());
+		assertEquals(1, state.lots.size());
+		assertEquals(1, state.pending.size());
 	}
 
 	@Test
