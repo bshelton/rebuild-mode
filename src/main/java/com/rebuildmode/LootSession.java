@@ -25,6 +25,8 @@ final class LootSession
 	final Possessions possessions = new Possessions();
 	private final Set<String> recent = new HashSet<>();
 	private int tick = -1;
+	private int lastChestTick;
+	private Chest lastChest;
 	private long estimate;
 	private boolean incomplete;
 
@@ -35,6 +37,16 @@ final class LootSession
 
 	boolean receive(Rebuild state, int tick, long time, String source, List<Stack> stacks)
 	{
+		return receive(state, tick, time, source, stacks, null, false);
+	}
+
+	boolean receive(Rebuild state, int tick, long time, String source, List<Stack> stacks, Chest chest, boolean autoPickups)
+	{
+		boolean reward = chest != null;
+		if (reward && (!chest.event.equals(source) || (lastChest == chest && tick >= lastChestTick && tick - lastChestTick <= 8)))
+		{
+			return false;
+		}
 		if (state.run == 0 || source == null || source.isBlank())
 		{
 			return false;
@@ -68,15 +80,21 @@ final class LootSession
 		{
 			return false;
 		}
+		if (reward)
+		{
+			lastChest = chest;
+			lastChestTick = tick;
+		}
+		int winner = 0;
 		long value = 0;
 		int missing = 0;
 		int index = 0;
 		for (Stack stack : sorted)
 		{
 			String ref = prefix + index++;
-			if (stack.gear && !state.catalog.contains(stack.id))
+			if ((stack.gear || (reward && chest.rewards.contains(stack.id))) && !state.catalog.contains(stack.id))
 			{
-				state.apply(new Rebuild.Event(time, Rebuild.Kind.TRACK, stack.id, stack.raw, 0, ref, "NPC drop"));
+				state.apply(new Rebuild.Event(time, Rebuild.Kind.TRACK, stack.id, stack.raw, 0, ref, reward ? source : "NPC drop"));
 			}
 			Rebuild.Event drop = new Rebuild.Event(time, Rebuild.Kind.LOOT, stack.id, stack.raw,
 				stack.quantity, ref, source);
@@ -86,6 +104,17 @@ final class LootSession
 			}
 			long price = stack.raw == net.runelite.api.gameval.ItemID.COINS ? 1 : stack.price;
 			possessions.candidate(drop, tick, price);
+			if (reward)
+			{
+				if (state.grind == chest.key && winner == 0 && state.grinds.wanted(chest.key, stack.id))
+				{
+					winner = stack.id;
+				}
+				if (autoPickups || state.dropOnly())
+				{
+					possessions.chestReward(state, drop, tick, price);
+				}
+			}
 			if (price <= 0)
 			{
 				missing = 1;
@@ -102,10 +131,14 @@ final class LootSession
 				}
 			}
 		}
-		if (state.grind != 0)
+		if (state.grind > 0 || (reward && state.grind == chest.key))
 		{
 			state.apply(new Rebuild.Event(time, Rebuild.Kind.GRIND_LOOT, state.grind, missing, value,
-				Grinds.NPC_LOOT_PREFIX + prefix, activity));
+				(reward ? "chest/" : Grinds.NPC_LOOT_PREFIX) + prefix, activity));
+			if (winner != 0)
+			{
+				state.apply(new Rebuild.Event(time, Rebuild.Kind.COMPLETE_GOAL, chest.key, winner, 0, prefix, source));
+			}
 		}
 		incomplete |= missing != 0;
 		try

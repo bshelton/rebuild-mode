@@ -11,6 +11,14 @@ Both modes let you set goals, track your current grind on the overlay and manual
 
 Open **Drop sources** from an item or goal to compare monsters and drop rates. You can also search by item name or ID. [Drop data and credits](https://github.com/bshelton/rebuild-mode/blob/main/docs/drop-sources.md).
 
+## Chest grinds
+
+In **Goals**, choose **Barrows** or **Moons of Peril**. The picker selects the pieces still locked in your run. Choose any combination, including repeats, then select **Start grind**. Starting a grind pauses your previous one.
+
+With RuneLite’s **Loot Tracker** enabled, each matching reward screen counts once. The first chest containing a selected piece completes the grind. The completed card shows one matching piece, and **Loot** lists the entire chest. The overlay shows chests and chests per hour. A reward roll alone grants no GP. With **Auto-confirm pickups** enabled, direct inventory gains matched within one game tick of the chest credit your PvM wallet.
+
+Use the same plugin version on synced devices. Older builds cannot read runs containing chest goals.
+
 ## Start your first run
 
 1. Log in and click the gold lock with the green arrow in RuneLite’s sidebar. Select **Open dashboard → Start run**.

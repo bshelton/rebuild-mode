@@ -15,7 +15,7 @@ final class Rebuild
 	enum Kind
 	{
 		START, CLEAR, TRACK, STARTER, BANK_IMPORT, COLLECTION_LOG_IMPORT, MANUAL_UNLOCK, REVOKE, PENDING, CONFIRM_DROP, DISMISS,
-		GOAL, GRIND, PAUSE, REMOVE_GOAL, ADJUST_GP, LOOT, PICKUP, PICKUP_VALUE, SUPPLY_COST, REMOVE_LOOT,
+		CHEST_GOAL, GOAL, GRIND, PAUSE, REMOVE_GOAL, ADJUST_GP, LOOT, PICKUP, PICKUP_VALUE, SUPPLY_COST, REMOVE_LOOT,
 		GE_RESERVE, GE_BASELINE, GE_UPDATE, GE_IGNORE, GE_SELL, GE_BUY, CREDIT_COINS, QUEST_REWARD, DIARY_REWARD,
 		GOAL_SETTINGS, COMPLETE_GOAL, PRIORITIZE, GRIND_LOOT, ACTIVE_TICKS, BOSS_KC, RESET_GRIND_SESSION
 	}
@@ -262,11 +262,23 @@ final class Rebuild
 	{
 		require(e.time > 0 && e.note != null && e.reference != null && e.kind != null);
 		require(run > 0 || e.kind == Kind.START);
-		if (e.kind == Kind.BOSS_KC)
+		switch (e.kind)
 		{
-			grinds.apply(this, e);
-			history.append(e);
-			return;
+			case BOSS_KC:
+			case CHEST_GOAL:
+			case GOAL:
+			case GRIND:
+			case PAUSE:
+			case REMOVE_GOAL:
+			case GOAL_SETTINGS:
+			case PRIORITIZE:
+			case COMPLETE_GOAL:
+			case GRIND_LOOT:
+			case RESET_GRIND_SESSION:
+			case ACTIVE_TICKS:
+				grinds.apply(this, e);
+				history.append(e);
+				return;
 		}
 		if (e.kind == Kind.GE_RESERVE)
 		{
@@ -423,18 +435,6 @@ final class Rebuild
 					pending.remove(e.reference);
 				}
 				quantityOnly.remove(e.reference);
-				break;
-			case GOAL:
-			case GRIND:
-			case PAUSE:
-			case REMOVE_GOAL:
-			case GOAL_SETTINGS:
-			case PRIORITIZE:
-			case COMPLETE_GOAL:
-			case GRIND_LOOT:
-			case RESET_GRIND_SESSION:
-			case ACTIVE_TICKS:
-				grinds.apply(this, e);
 				break;
 			case ADJUST_GP:
 				require(e.amount != 0 && !e.note.isBlank());

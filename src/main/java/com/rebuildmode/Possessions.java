@@ -76,6 +76,41 @@ final class Possessions
 		observed.put(event.reference, new Candidate(tick, price));
 	}
 
+	// Reward widgets and inventory changes can arrive in either order.
+	// Only match a direct deposit within one tick, never a bank or GE transfer.
+	private Map<Integer, Long> beforeGain;
+	private int gainTick;
+	private final List<Rebuild.Event> chestDrops = new ArrayList<>();
+
+	void chestReward(Rebuild state, Rebuild.Event drop, int tick, long price)
+	{
+		if (!collectReward(state, drop, tick, price))
+		{
+			chestDrops.removeIf(d -> !observed.containsKey(d.reference) || tick - observed.get(d.reference).tick > 1);
+			chestDrops.add(drop);
+		}
+	}
+
+	private boolean collectReward(Rebuild state, Rebuild.Event drop, int tick, long price)
+	{
+		if (beforeGain == null || Math.abs(tick - gainTick) > 1 || !state.pending.containsKey(drop.reference))
+		{
+			return false;
+		}
+		long before = beforeGain.getOrDefault(drop.raw, 0L);
+		long gain = rawInventory.getOrDefault(drop.raw, 0L) - before;
+		if (gain <= 0)
+		{
+			return false;
+		}
+		long quantity = Math.min(drop.amount, gain);
+		beforeGain.put(drop.raw, before + quantity);
+		state.collect(drop, quantity, price);
+		profit.pickup(price, quantity);
+		observed.remove(drop.reference);
+		return true;
+	}
+
 	String pickedEstimate()
 	{
 		return profit.snapshot().pickedText();
@@ -84,6 +119,8 @@ final class Possessions
 	void resetInventory()
 	{
 		rawInventory = null;
+		beforeGain = null;
+		chestDrops.clear();
 		takes.clear();
 	}
 
@@ -105,6 +142,8 @@ final class Possessions
 		switch (location)
 		{
 			case BANK:
+				beforeGain = null;
+				chestDrops.clear();
 				takes.clear();
 				boolean bankChanged = !next.equals(bank);
 				bank = next;
@@ -117,8 +156,10 @@ final class Possessions
 				return wornChanged;
 			case INVENTORY:
 				boolean changed = !next.equals(inventory);
+				beforeGain = null;
 				if (transfer || rawInventory == null)
 				{
+					chestDrops.clear();
 					takes.clear();
 				}
 				else if (state.dropOnly())
@@ -152,11 +193,23 @@ final class Possessions
 					if (delta > 0)
 					{
 						matchPickup(state, tick, delta, takeId, take);
+						// A ground pickup cannot also be a direct chest deposit.
+						rawInventory.put(takeId, raw.get(takeId));
 						clicks.remove();
 						changed = true;
 					}
 				}
-				rawInventory = Map.copyOf(raw);
+				if (!transfer && rawInventory != null)
+				{
+					gainTick = tick;
+					beforeGain = rawInventory;
+				}
+				rawInventory = new HashMap<>(raw);
+				chestDrops.removeIf(drop ->
+				{
+					Candidate match = observed.get(drop.reference);
+					return match == null || tick - match.tick > 1 || collectReward(state, drop, match.tick, match.price);
+				});
 				inventory = next;
 				return changed;
 			default:

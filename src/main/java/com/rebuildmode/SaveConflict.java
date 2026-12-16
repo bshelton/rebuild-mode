@@ -57,7 +57,7 @@ final class SaveConflict
 				details += String.format(" · %,d available GP · %,d saved", state.availableGp(), state.savedGp);
 			}
 			String grind = state.grinds.snapshot(state).stream().filter(g -> g.getId() == state.grind)
-				.map(g -> "Grind #" + g.getId() + (g.tracksKc() ? " · " + g.getTotal().kc() + " KC" : ""))
+				.map(g -> (g.getId() < 0 ? Chest.goal(g.getId()).title : "Grind #" + g.getId()) + (g.tracksKc() ? " · " + g.getTotal().kc() + (g.getId() < 0 ? " chests" : " KC") : ""))
 				.findFirst().orElse("No active grind");
 			return origin + " · " + when + "\n" + details + "\n" + grind + " · " + state.history.size() + " events";
 		}).collect(Collectors.toList());

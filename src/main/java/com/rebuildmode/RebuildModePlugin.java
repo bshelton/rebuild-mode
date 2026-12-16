@@ -410,7 +410,8 @@ public class RebuildModePlugin extends Plugin
 	public void onLootReceived(LootReceived event)
 	{
 		Session session = active;
-		if (event.getType() != LootRecordType.NPC || session == null || !session.ready() || session.state.run == 0)
+		Chest chest = event.getType() == LootRecordType.EVENT ? Chest.source(event.getName()) : null;
+		if ((chest == null && event.getType() != LootRecordType.NPC) || session == null || !session.ready() || session.state.run == 0)
 		{
 			return;
 		}
@@ -426,7 +427,12 @@ public class RebuildModePlugin extends Plugin
 			}
 		}
 		int before = session.state.history.size();
-		if (session.loot.receive(session.state, client.getTickCount(), System.currentTimeMillis(), event.getName(), stacks))
+		if (chest != null)
+		{
+			session.flushTicks();
+		}
+		if (session.loot.receive(session.state, client.getTickCount(), System.currentTimeMillis(), event.getName(), stacks, chest,
+			chest != null && config.autoPickups()))
 		{
 			session.publish(before != session.state.history.size());
 		}
@@ -861,7 +867,7 @@ public class RebuildModePlugin extends Plugin
 			}
 			if (state.grind != 0)
 			{
-				images.computeIfAbsent(state.grind, items::getImage);
+				images.computeIfAbsent(state.grinds.activeSprite(state.grind), items::getImage);
 			}
 			View previous = overlay.view;
 			if (previous == null || previous.pending != state.pendingSnapshot() || previous.lots != state.lotSnapshot())
@@ -949,6 +955,7 @@ public class RebuildModePlugin extends Plugin
 						int before = images.size();
 						for (int id : ids)
 						{
+							names.computeIfAbsent(id, i -> items.getItemComposition(i).getMembersName());
 							images.computeIfAbsent(id, i -> items.getImage(i));
 						}
 						if (images.size() > before)

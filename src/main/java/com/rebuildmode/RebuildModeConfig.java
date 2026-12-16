@@ -23,7 +23,7 @@ public interface RebuildModeConfig extends Config
 	}
 
 	@ConfigItem(keyName = "autoPickups", name = "Auto-confirm pickups",
-		description = "Track NPC loot after Take and an inventory gain. Matched loot funds the PvM wallet at its estimated value.")
+		description = "Credit NPC pickups and Barrows or Moons chest rewards when matched to inventory gains.")
 	default boolean autoPickups()
 	{
 		return true;

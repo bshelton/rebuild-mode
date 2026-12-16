@@ -752,6 +752,8 @@ final class Dashboard
 						: e.kind == GOAL_SETTINGS ? view.name(e.id) + " | Target " + Math.abs(e.amount)
 							+ (e.amount < 0 ? " GP" : " KC") + " | " + e.reference
 						: e.kind == GE_UPDATE || e.kind == GE_BASELINE ? (e.id == 0 ? "" : view.name(e.id) + " | " + e.amount + " GP reported")
+						: e.id < 0 ? view.name(e.id) + (e.kind == CHEST_GOAL ? " · " + Long.bitCount(e.amount) + " selected"
+							: e.kind == COMPLETE_GOAL && e.raw > 0 ? " · " + view.name(e.raw) : "")
 						: e.id == 0 ? e.amount + " GP" : view.name(e.id) + " (#" + e.id + ")" + (e.amount > 0 ? " × " + e.amount : ""))
 					+ "    " + e.note.replace('•', '|') + "\n";
 				if (term.isEmpty() || line.toLowerCase(Locale.ROOT).contains(term))

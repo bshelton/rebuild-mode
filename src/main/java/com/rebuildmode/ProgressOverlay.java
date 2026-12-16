@@ -70,9 +70,9 @@ final class ProgressOverlay extends OverlayPanel
 	private void refresh(View snapshot)
 	{
 		panelComponent.getChildren().clear();
-		if (snapshot.images.containsKey(snapshot.grind))
+		if (snapshot.images.containsKey(snapshot.active.sprite()))
 		{
-			panelComponent.getChildren().add(new ImageComponent(snapshot.images.get(snapshot.grind)));
+			panelComponent.getChildren().add(new ImageComponent(snapshot.images.get(snapshot.active.sprite())));
 		}
 		panelComponent.getChildren().add(LineComponent.builder().left(snapshot.current()).leftColor(Color.ORANGE).build());
 		panelComponent.getChildren().add(LineComponent.builder().left(snapshot.grindProgress).build());
@@ -80,10 +80,10 @@ final class ProgressOverlay extends OverlayPanel
 		{
 			panelComponent.getChildren().add(LineComponent.builder().left("Grind KC").right(snapshot.totalKc).build());
 		}
-		panelComponent.getChildren().add(LineComponent.builder().left("Kills/hr").right(renderedRate).build());
+		panelComponent.getChildren().add(LineComponent.builder().left(snapshot.grind < 0 ? "Chests/hr" : "Kills/hr").right(renderedRate).build());
 		if (!compact)
 		{
-			panelComponent.getChildren().add(LineComponent.builder().left("Session KC").right(snapshot.sessionKc).build());
+			panelComponent.getChildren().add(LineComponent.builder().left(snapshot.grind < 0 ? "Session chests" : "Session KC").right(snapshot.sessionKc).build());
 			panelComponent.getChildren().add(LineComponent.builder().left("Session loot est.").right(snapshot.sessionLoot).build());
 		}
 	}

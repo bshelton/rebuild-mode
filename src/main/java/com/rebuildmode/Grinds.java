@@ -63,6 +63,8 @@ final class Grinds
 	static class Goal
 	{
 		int id;
+		long choices;
+		int winner;
 		int key;
 		long created;
 		long started;
@@ -77,6 +79,11 @@ final class Grinds
 		Stats session;
 		long sessionTicks;
 		Set<String> monsters;
+
+		int sprite()
+		{
+			return winner != 0 ? winner : Chest.sprite(id, choices);
+		}
 
 		boolean tracksKc()
 		{
@@ -95,6 +102,10 @@ final class Grinds
 
 		String targetText()
 		{
+			if (choices != 0)
+			{
+				return Long.bitCount(choices) == 1 ? "1 piece" : "Any of " + Long.bitCount(choices);
+			}
 			return target > 0 ? String.format("%,d KC", target)
 				: target < 0 ? String.format("%,d GP", -target) : "Item goal";
 		}
@@ -136,6 +147,8 @@ final class Grinds
 
 	private static final class Entry
 	{
+		long choices;
+		int winner;
 		final int key;
 		final long created;
 		final Set<String> monsters;
@@ -161,7 +174,7 @@ final class Grinds
 		Goal snapshot(int id)
 		{
 			Stats all = totals.getOrDefault(source, Stats.ZERO);
-			return new Goal(id, key, created, started, ticks, source, target, rate, auto, completed, closingBalance,
+			return new Goal(id, choices, winner, key, created, started, ticks, source, target, rate, auto, completed, closingBalance,
 				all, all.since(before.getOrDefault(source, Stats.ZERO)), ticks - initialTicks, monsters);
 		}
 
@@ -258,8 +271,16 @@ final class Grinds
 		Entry entry = entries.get(e.id);
 		switch (e.kind)
 		{
+			case CHEST_GOAL:
+				Chest pool = Chest.goal(e.id);
+				require(pool != null && e.amount > 0 && e.amount < (1L << pool.rewards.size()) && s.goals.add(e.id));
+				entry = new Entry(s.history.size(), e.time, Set.of(normalize(pool.event)));
+				entry.choices = e.amount;
+				entry.source = normalize(pool.event);
+				entries.put(e.id, entry);
+				break;
 			case GOAL:
-				require(s.goals.add(e.id));
+				require(s.catalog.contains(e.id) && s.goals.add(e.id));
 				entries.put(e.id, new Entry(s.history.size(), e.time, s.dropSources.monsters(e.id)));
 				break;
 			case GRIND:
@@ -275,7 +296,7 @@ final class Grinds
 				}
 				break;
 			case PAUSE:
-				require(s.grind == e.id && e.id > 0);
+				require(s.grind == e.id && entry != null);
 				s.grind = 0;
 				break;
 			case COMPLETE_GOAL:
@@ -284,6 +305,11 @@ final class Grinds
 				entry.completed = e.kind == COMPLETE_GOAL;
 				if (entry.completed)
 				{
+					if (entry.choices != 0 && e.raw > 0)
+					{
+						require(Chest.goal(e.id).selected(entry.choices, e.raw));
+						entry.winner = e.raw;
+					}
 					entry.closingBalance = s.availableGp();
 					completed.add(0, entry.snapshot(e.id));
 				}
@@ -301,7 +327,7 @@ final class Grinds
 				s.goals.addAll(order);
 				break;
 			case GOAL_SETTINGS:
-				require(s.goals.contains(e.id) && e.note.length() <= 80 && e.amount != Long.MIN_VALUE
+				require(s.catalog.contains(e.id) && s.goals.contains(e.id) && e.note.length() <= 80 && e.amount != Long.MIN_VALUE
 					&& e.raw >= 0 && (e.raw == 0 || !e.note.isBlank())
 					&& ("manual".equals(e.reference) || "auto".equals(e.reference)));
 				entry.source = e.note;
@@ -312,15 +338,21 @@ final class Grinds
 			case BOSS_KC:
 				require(s.grind == e.id && !e.reference.isBlank() && e.amount > lastCount.getOrDefault(e.reference, 0L));
 				lastCount.put(e.reference, e.amount);
-				if (entry != null && entry.monsters.contains(e.reference))
+				if (entry != null && entry.choices == 0 && entry.monsters.contains(e.reference))
 				{
 					int kills = pairs.computeIfAbsent(e.reference, k -> new KillPairs()).observe(e.time, true);
 					entry.record(e.reference, new Stats(kills, 0, 0, 0));
 				}
 				break;
 			case GRIND_LOOT:
-				require(e.id > 0 && s.grind == e.id && e.amount >= 0 && (e.raw == 0 || e.raw == 1) && !e.note.isBlank()
+				require(entry != null && s.grind == e.id && e.amount >= 0 && (e.raw == 0 || e.raw == 1) && !e.note.isBlank()
 					&& !e.reference.isBlank() && lootRefs.add(e.reference));
+				if (entry.choices != 0)
+				{
+					require(entry.source.equals(e.note) && e.reference.startsWith("chest/"));
+					entry.record(e.note, new Stats(1, 1, e.amount, e.raw));
+					break;
+				}
 				// Preserve the original chat-only counts of older journals.
 				int kills = e.reference.startsWith(NPC_LOOT_PREFIX) && entry.monsters.contains(e.note)
 					? pairs.computeIfAbsent(e.note, k -> new KillPairs()).observe(e.time, false) : 0;
@@ -335,12 +367,22 @@ final class Grinds
 				entry.baseline();
 				break;
 			case ACTIVE_TICKS:
-				require(e.id > 0 && s.grind == e.id && e.amount > 0);
+				require(entry != null && s.grind == e.id && e.amount > 0);
 				entry.ticks = Math.addExact(entry.ticks, e.amount);
 				break;
 			default:
 				throw new IllegalArgumentException();
 		}
+	}
+
+	int activeSprite(int key)
+	{
+		return Chest.sprite(key, entries.get(key).choices);
+	}
+
+	boolean wanted(int key, int id)
+	{
+		return Chest.goal(key).selected(entries.get(key).choices, id);
 	}
 
 	boolean shouldComplete(Rebuild state, int id)

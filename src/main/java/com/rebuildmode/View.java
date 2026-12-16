@@ -78,7 +78,7 @@ final class View
 		grindProgress = active == null ? "" : !active.tracksKc() && active.getTarget() >= 0
 			? "KC unavailable" : active.getTarget() != 0
 			? String.format("%,d / %s", active.progress(balance), active.targetText())
-			: totalKc + " KC";
+			: totalKc + (grind >= 0 ? " KC" : active.getTotal().getKills() == 1 ? " chest" : " chests");
 		sessionLoot = active == null ? "" : active.getSession().estimate();
 		sessionKc = active == null ? "" : active.tracksKc() ? active.getSession().kc() : "—";
 		equipment = Map.copyOf(session.equipment);
@@ -92,7 +92,8 @@ final class View
 
 	String name(int id)
 	{
-		return names.getOrDefault(id, "Item #" + id);
+		Chest chest = Chest.goal(id);
+		return chest != null ? chest.title : names.getOrDefault(id, "Item #" + id);
 	}
 
 	String current()

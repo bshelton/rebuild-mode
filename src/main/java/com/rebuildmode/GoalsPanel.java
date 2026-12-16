@@ -26,6 +26,7 @@ final class GoalsPanel extends JPanel
 	private final JLabel summary = RunSetup.label("", 14, RunSetup.GOLD);
 	private final JComboBox<String> filter = new JComboBox<>(new String[]{"All goals", "Active", "Queued", "Completed"});
 	private View view;
+	private final JPanel shortcuts = new JPanel(new GridLayout(1, 0, 6, 0));
 
 	private final IntConsumer showDrops;
 
@@ -36,7 +37,8 @@ final class GoalsPanel extends JPanel
 		JPanel top = new JPanel(new BorderLayout(12, 0));
 		top.add(summary, BorderLayout.CENTER);
 		top.add(filter, BorderLayout.WEST);
-		top.add(Dashboard.button("Add from equipment", equipment), BorderLayout.EAST);
+		shortcuts.add(Dashboard.button("Add from equipment", equipment));
+		top.add(shortcuts, BorderLayout.SOUTH);
 		add(top, BorderLayout.NORTH);
 		add(Dashboard.gridScroll(rows), BorderLayout.CENTER);
 		filter.addActionListener(e -> showView(view));
@@ -56,11 +58,29 @@ final class GoalsPanel extends JPanel
 		view = next;
 		rows.removeAll();
 		summary.setText("");
+		while (shortcuts.getComponentCount() > 1)
+		{
+			shortcuts.remove(1);
+		}
 		if (next != null && next.run > 0)
 		{
 			summary.setText(next.goals.size() + " open   |   " + (next.queue.size() - next.goals.size()) + " completed");
 			int selected = filter.getSelectedIndex();
 			List<Integer> missing = new ArrayList<>();
+			for (Chest chest : Chest.values())
+			{
+				boolean open = next.goals.contains(chest.key);
+				JButton button = Dashboard.button(chest.title + (open ? " · In goals" : " grind"), () -> choose(next, chest));
+				button.setEnabled(!open);
+				shortcuts.add(button);
+				for (int id : chest.rewards)
+				{
+					if (!next.images.containsKey(id))
+					{
+						missing.add(id);
+					}
+				}
+			}
 			for (Grinds.Goal goal : next.queue)
 			{
 				boolean active = next.grind == goal.getId();
@@ -68,7 +88,7 @@ final class GoalsPanel extends JPanel
 					|| (selected == 3 && goal.isCompleted()))
 				{
 					rows.add(card(next, goal));
-					if (!next.images.containsKey(goal.getId()))
+					if (goal.getId() > 0 && !next.images.containsKey(goal.getId()))
 					{
 						missing.add(goal.getId());
 					}
@@ -87,17 +107,37 @@ final class GoalsPanel extends JPanel
 		rows.repaint();
 	}
 
+	private void choose(View v, Chest chest)
+	{
+		ChestPicker picker = new ChestPicker(v, chest);
+		while (JOptionPane.showOptionDialog(this, picker, chest.title, JOptionPane.OK_CANCEL_OPTION,
+			JOptionPane.PLAIN_MESSAGE, null, new String[]{"Start grind", "Cancel"}, "Start grind") == 0)
+		{
+			long mask = picker.mask();
+			if (mask != 0)
+			{
+				filter.setSelectedIndex(0);
+				v.edit.accept(state -> chest.start(state, mask));
+				return;
+			}
+			JOptionPane.showMessageDialog(this, "Select at least one piece.");
+		}
+	}
+
 	private static String time(long ticks)
 	{
 		long seconds = ticks * 3 / 5;
 		return String.format("%dh %02dm %02ds", seconds / 3600, seconds / 60 % 60, seconds % 60);
 	}
 
-	private static void stats(JPanel table, String label, Grinds.Stats stats, long ticks, boolean tracksKc)
+	private static void stats(JPanel table, String label, Grinds.Stats stats, long ticks, boolean tracksKc, boolean showDrops)
 	{
 		table.add(RunSetup.label(label, 13, Color.WHITE));
 		table.add(RunSetup.label(tracksKc ? stats.kc() : "Unavailable", 13, Color.WHITE));
-		table.add(RunSetup.label(String.valueOf(stats.getDrops()), 13, Color.WHITE));
+		if (showDrops)
+		{
+			table.add(RunSetup.label(String.valueOf(stats.getDrops()), 13, Color.WHITE));
+		}
 		table.add(RunSetup.label(stats.estimate(), 13, Color.WHITE));
 		table.add(RunSetup.label(time(ticks), 13, Color.WHITE));
 	}
@@ -116,34 +156,39 @@ final class GoalsPanel extends JPanel
 		head.setOpaque(false);
 		JLabel icon = new JLabel();
 		icon.setPreferredSize(new Dimension(36, 32));
-		AsyncBufferedImage sprite = v.images.get(id);
+		Chest chest = Chest.goal(id);
+		AsyncBufferedImage sprite = v.images.get(g.sprite());
 		if (sprite != null)
 		{
 			sprite.addTo(icon);
 		}
 		head.add(icon, BorderLayout.WEST);
 		String activity = g.getSource().isEmpty() ? "All activities" : g.getSource();
-		JLabel title = RunSetup.label(v.name(id) + "   |   " + activity, 16, Color.WHITE);
+		JLabel title = RunSetup.label(v.name(id) + (chest == null ? "   |   " + activity : g.getWinner() == 0 ? "" : "   ·   " + v.name(g.getWinner())), 16, Color.WHITE);
 		title.setToolTipText(title.getText() + " | Created " + java.time.Instant.ofEpochMilli(g.getCreated())
 			+ (g.getStarted() == 0 ? "" : " | Started " + java.time.Instant.ofEpochMilli(g.getStarted())));
 		head.add(title, BorderLayout.CENTER);
 		JPanel info = new JPanel(new BorderLayout(10, 0));
 		info.setOpaque(false);
 		info.add(RunSetup.label(status + "   |   " + g.targetText(), 14, active ? RunSetup.MINT : RunSetup.GOLD), BorderLayout.CENTER);
-		info.add(Dashboard.button("Drop sources", () -> showDrops.accept(id)), BorderLayout.EAST);
+		if (chest == null)
+		{
+			info.add(Dashboard.button("Drop sources", () -> showDrops.accept(id)), BorderLayout.EAST);
+		}
 		head.add(info, BorderLayout.EAST);
 		card.add(head, BorderLayout.NORTH);
-		JPanel table = new JPanel(new GridLayout(0, 5, 8, 4));
+		JPanel table = new JPanel(new GridLayout(0, chest == null ? 5 : 4, 8, 4));
 		table.setOpaque(false);
-		for (String text : List.of("Period", "Observed KC", "Loot events", "Est. GP", "Active time"))
+		for (String text : chest == null ? List.of("Period", "Observed KC", "Loot events", "Est. GP", "Active time")
+			: List.of("Period", "Chests", "Est. GP", "Active time"))
 		{
 			table.add(RunSetup.label(text, 12, RunSetup.MUTED));
 		}
 		if (!g.isCompleted())
 		{
-			stats(table, "Session", g.getSession(), g.getSessionTicks(), g.tracksKc());
+			stats(table, "Session", g.getSession(), g.getSessionTicks(), g.tracksKc(), chest == null);
 		}
-		stats(table, "Since start", g.getTotal(), g.getTicks(), g.tracksKc());
+		stats(table, "Since start", g.getTotal(), g.getTicks(), g.tracksKc(), chest == null);
 		card.add(table, BorderLayout.CENTER);
 		JPanel bottom = new JPanel(new BorderLayout(0, 5));
 		bottom.setOpaque(false);
@@ -160,7 +205,23 @@ final class GoalsPanel extends JPanel
 			progress.setForeground(RunSetup.MINT);
 			bottom.add(targetLine, BorderLayout.NORTH);
 		}
-		if (!g.tracksKc())
+		if (chest != null)
+		{
+			JPanel rewards = new JPanel(new GridLayout(0, 12, 2, 2));
+			rewards.setOpaque(false);
+			for (int reward : chest.rewards)
+			{
+				if (chest.selected(g.getChoices(), reward) && v.images.containsKey(reward))
+				{
+					JLabel piece = new JLabel();
+					piece.setToolTipText(v.name(reward));
+					v.images.get(reward).addTo(piece);
+					rewards.add(piece);
+				}
+			}
+			bottom.add(rewards, BorderLayout.CENTER);
+		}
+		else if (!g.tracksKc())
 		{
 			bottom.add(RunSetup.label("KC unavailable for this activity. Check Drop sources.", 12, RunSetup.GOLD), BorderLayout.CENTER);
 		}
@@ -174,7 +235,10 @@ final class GoalsPanel extends JPanel
 			JPanel actions = new JPanel(new GridLayout(1, 0, 4, 0));
 			actions.setOpaque(false);
 			actions.add(button(v, g, active ? "Pause" : "Start grind", active ? PAUSE : GRIND));
-			actions.add(Dashboard.button("Edit goal", () -> edit(v, g)));
+			if (chest == null)
+			{
+				actions.add(Dashboard.button("Edit goal", () -> edit(v, g)));
+			}
 			actions.add(button(v, g, "Move to top", PRIORITIZE));
 			actions.add(button(v, g, "Reset session", RESET_GRIND_SESSION));
 			actions.add(button(v, g, "Complete", COMPLETE_GOAL));
@@ -194,8 +258,8 @@ final class GoalsPanel extends JPanel
 		return Dashboard.button(label, () ->
 		{
 			if ((kind == COMPLETE_GOAL || kind == REMOVE_GOAL || kind == RESET_GRIND_SESSION) && JOptionPane.showOptionDialog(this,
-				new ChangeCard(v, goal.getId(), v.name(goal.getId()), kind == RESET_GRIND_SESSION
-					? "Reset session only   ·   Total progress stays" : goal.getTotal().kc() + " KC   ·   " + goal.getTotal().estimate() + " loot"),
+				new ChangeCard(v, goal.sprite(), v.name(goal.getId()), kind == RESET_GRIND_SESSION
+					? "Reset session only   ·   Total progress stays" : goal.getTotal().kc() + (goal.getId() < 0 ? " chests   ·   " : " KC   ·   ") + goal.getTotal().estimate() + " loot"),
 				label + " goal", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null,
 				new String[]{label, "Cancel"}, "Cancel") != 0)
 			{
