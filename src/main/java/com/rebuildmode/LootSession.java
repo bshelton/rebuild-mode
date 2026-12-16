@@ -84,8 +84,9 @@ final class LootSession
 			{
 				continue;
 			}
-			possessions.candidate(drop, tick, stack.raw == net.runelite.api.gameval.ItemID.COINS ? 1 : stack.price);
-			if (stack.price <= 0)
+			long price = stack.raw == net.runelite.api.gameval.ItemID.COINS ? 1 : stack.price;
+			possessions.candidate(drop, tick, price);
+			if (price <= 0)
 			{
 				missing = 1;
 			}
@@ -93,7 +94,7 @@ final class LootSession
 			{
 				try
 				{
-					value = Math.addExact(value, Math.multiplyExact(stack.price, stack.quantity));
+					value = Math.addExact(value, Math.multiplyExact(price, stack.quantity));
 				}
 				catch (ArithmeticException ex)
 				{

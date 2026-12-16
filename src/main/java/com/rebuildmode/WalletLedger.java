@@ -60,9 +60,21 @@ final class WalletLedger extends JPanel
 			{
 				Rebuild.Event event = view.history.get(i);
 				Rebuild.Kind kind = event.kind;
-				if ((kind == START || kind == GE_BUY || kind == GE_SELL || kind == CREDIT_COINS || kind == ADJUST_GP)
+				if ((kind == PICKUP_VALUE || kind == SUPPLY_COST || kind == START || kind == GE_BUY || kind == GE_SELL || kind == CREDIT_COINS || kind == ADJUST_GP)
 					&& Dashboard.showTransaction(event, filter))
 				{
+					// Group rapid ammunition and rune costs without changing the journal.
+					if (kind == SUPPLY_COST && !entries.isEmpty())
+					{
+						Rebuild.Event newer = entries.get(entries.size() - 1);
+						if (newer.kind == SUPPLY_COST && newer.time / 60000 == event.time / 60000
+							&& newer.amount >= Long.MIN_VALUE - event.amount)
+						{
+							entries.set(entries.size() - 1, new Rebuild.Event(newer.time, kind, 0, 0,
+								newer.amount + event.amount, "", "Supplies"));
+							continue;
+						}
+					}
 					if (kind == GE_SELL && event.note.startsWith("Split sale ") && !entries.isEmpty())
 					{
 						Rebuild.Event newer = entries.get(entries.size() - 1);
@@ -126,6 +138,7 @@ final class WalletLedger extends JPanel
 			JPanel info = new JPanel(new GridLayout(2, 1, 0, 2));
 			info.setOpaque(false);
 			String label = event.kind == START ? "Starting GP" : event.kind == GE_SELL ? "Sold " + view.name(id)
+				: event.kind == PICKUP_VALUE ? view.name(id) + " × " + event.raw
 				: event.kind == GE_BUY ? "Bought " + view.name(id) : event.kind == CREDIT_COINS ? "Coin pickup" : event.note;
 			JLabel title = RunSetup.label("", 14, Color.WHITE);
 			title.putClientProperty("html.disable", true);
@@ -136,7 +149,8 @@ final class WalletLedger extends JPanel
 			long amount = event.kind == GE_BUY ? -event.amount : event.amount;
 			Color color = Rebuild.transfer(event) || event.kind == START ? RunSetup.GOLD
 				: amount < 0 ? new Color(255, 145, 126) : RunSetup.MINT;
-			row.add(RunSetup.label(String.format("%+,d GP", amount), 15, color), BorderLayout.EAST);
+			String value = event.kind == PICKUP_VALUE && amount == 0 ? "Unpriced" : String.format("%+,d GP", amount);
+			row.add(RunSetup.label(value, 15, color), BorderLayout.EAST);
 			rows.add(row);
 		}
 		rows.revalidate();

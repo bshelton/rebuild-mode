@@ -93,7 +93,7 @@ final class ProfitPanel extends JPanel
 			current.isMissingLoot() || current.isMissingCost() ? "Some prices were unavailable and were excluded." : "",
 			"Based on matched NPC loot and observed supply use this session.",
 			"Requires Loot Tracker and Auto-confirm pickups. Charges are excluded.",
-			"Sales, savings and wallet adjustments do not change this estimate."},
+			"Pickups fund your wallet. Supplies reduce it. GE sales are ignored."},
 			"Session profit estimate", JOptionPane.PLAIN_MESSAGE);
 	}
 }

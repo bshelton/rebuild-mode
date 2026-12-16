@@ -15,6 +15,7 @@ final class View
 	final String progress;
 	final String gp;
 	final long balance;
+	final long shortfall;
 	final long reserved;
 	final long savedGp;
 	final Map<String, Long> savings;
@@ -61,6 +62,7 @@ final class View
 		catalog = List.copyOf(state.catalog);
 		progress = catalog.stream().filter(state::unlocked).count() + " / " + catalog.size();
 		balance = state.availableGp();
+		shortfall = state.shortfall();
 		reserved = state.exchange.reserved();
 		savedGp = state.savedGp;
 		savings = Map.copyOf(state.savings);

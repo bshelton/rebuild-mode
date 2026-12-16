@@ -7,7 +7,7 @@ Based on the [official template](https://github.com/runelite/example-plugin/tree
 | M0 | Standard plugin metadata, development launcher, sidebar, resizable Swing window, native sprites, movable overlay, profile and NPC loot subscriptions | Real sprites, multiple monitors, resize and reopen under a live login |
 | M1 | Account-scoped runs, reviewed baseline, 12 initial gear cards, catalog additions, manual decisions, pending drops, active grind, session estimate, signed ledger, archived history | Real account switching, drops, persistence on disk, logout, world hops and plugin reload |
 | M2 | One-time starting imports, partial Collection Log preview, three gear overlays, item menus, optional equip blocking, worn warnings, observed ownership, quantity review and pickup matching | Full Collection Log coverage, marker positions, warnings, real drop timing and persistence across restarts |
-| M3 implemented | Automatic GE settlement, coin credits, sale attribution, funded buys, quest scans, goal queue, session and lifetime stats, KC, optional probability and filters | In-game checks for transaction timing, KC formats, filter coverage and UI |
+| M3 implemented | Pickup valuation, supply costs, funded buys, quest scans, goal queue, session and lifetime stats, KC, optional probability and filters | In-game checks for transaction timing, KC formats, filter coverage and UI |
 | M4 in progress | CI, packaging tests, dashboard performance pass, release checklist and local recovery | Accessibility, export, live performance and release review |
 
 ## Version 0.3.0
@@ -19,7 +19,7 @@ Version 0.3.0 reads existing schema 1 journals. The older client cannot replay t
 ## Implementation limits
 
 - A run stays active until cleared or replaced. Archived runs remain searchable in History. No restoring archived runs or automatic carryover. Manual overrides remain available in both.
-- NPC pickup matching uses a Take click plus a raw inventory gain, bounded by recent observed NPC drops. Drop only also infers item unlocks from canonical inventory gains outside known transfer interfaces. The PvM wallet credits matched coins and verified sales. Savings use signed ADJUST_GP events with a savings/ reference so older clients still see the reduced spending balance.
+- NPC pickup matching uses a Take click plus a raw inventory gain, bounded by recent observed NPC drops. Drop only also infers item unlocks from canonical inventory gains outside known transfer interfaces. The PvM wallet credits matched pickups and deducts tracked supply costs. Savings use signed ADJUST_GP events with a savings/ reference so older clients still see the reduced spending balance.
 - The sole loot adapter is Loot Tracker's NPC event. It requires Loot Tracker to be running. No forced dependency or automatic setting changes. Matching stacks from the same source in one tick are collapsed regardless of order. Exact stored observation references are rejected on replay. RuneLite supplies no durable unique drop ID here. Distinct identical kills in that tick may merge, so the drop estimate may be low. A later delivery with a new timestamp and tick cannot be distinguished from a fresh drop reliably.
 - Session estimates reset on a new run, logout or plugin restart. Activity and goal totals replay from the journal. Increasing kill-count messages in game and spam channels pair with NPC loot observations by normalized name within five seconds. New GRIND_LOOT references start with npc/ to distinguish them from older loot-only entries. Loot Tracker supplies the separate loot estimates.
 - No plugin network calls, remote services, account credentials, bundled item art, gameplay automation or client frame changes. Reviewed [Plugin Hub guidance](https://github.com/runelite/plugin-hub), [review process](https://github.com/runelite/runelite/wiki/Plugin-Hub-Review) and [restricted features](https://github.com/runelite/runelite/wiki/Rejected-or-Rolled-Back-Features). The [Plugin Hub submission](https://github.com/runelite/plugin-hub/pull/22399) was merged on December 14, 2026.
@@ -91,8 +91,8 @@ Only the selected tab renders changed data. A hidden dashboard keeps its latest 
 - [ ] Check that bank placeholders are excluded, duplicate IDs count once and an excluded item stays locked after withdrawal.
 - [ ] Scan an obtained and an unobtained Collection Log entry, test search and page scans, and verify the review list and History match your selections. Test cancel and logout during setup.
 - [ ] Set a grind and check the sidebar, dashboard and overlay agree. Move, hide and restore the overlay.
-- [ ] Observe a gear drop outside the initial catalog. Verify an exact pickup unlocks gear once without crediting its estimated value. Verify an exact coin pickup credits once. Disable Auto-confirm pickups in PvM and check that no wallet credit or review prompt appears. Re-lock, restart and check history.
-- [ ] Add a manual credit and debit. Verify estimates stay separate and negative balances are rejected.
+- [ ] Observe a gear drop outside the initial catalog. Verify an exact pickup unlocks gear and credits its value once. Verify an exact coin pickup credits once. Disable Auto-confirm pickups in PvM and check that no wallet credit or review prompt appears. Re-lock, restart and check history.
+- [ ] Add a manual credit and debit. Check that manual spending cannot exceed available GP.
 - [ ] Hop worlds, switch accounts, disable and re-enable. Check isolation, no duplicate windows and restoration after restart.
 - [ ] On a test profile, cancel a new run, then confirm one. Check the old history remains and no grants or balance carry over.
 
@@ -112,7 +112,7 @@ Only the selected tab renders changed data. A hidden dashboard keeps its latest 
 
 - [ ] Start a named boss goal. Verify the first [game message](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/events/ChatMessage.html) adds one kill, a multi-stack drop adds one loot event and the overlay agrees. Test a nonmatching source, pause, world hop and session reset.
 - [ ] Check prioritization, progress bars, optional rate and auto-completion. Repeat a completed goal and check its older totals. Confirm the equipment ownership filter distinguishes unknown from absent before the bank is opened.
-- [ ] Collect a completed split sale in one payout. Check for one signed ledger row and no review badge. Verify that unverified sales leave the wallet unchanged.
+- [ ] Sell a matched pickup and collect the coins. Verify that no sale entry or extra credit appears.
 
 - [ ] With a locked gear item in PvM mode, compare the in-game offer quantity and price with the reservation and actual debit. Check all GE slots, a rejected order, a partial fill, cancellation and a second offer. Confirm Drop only still blocks the purchase.
 - [ ] Check a confirmed NPC pickup, manual unlock, quest grant and funded purchase for a single banner with the correct sprite and source. Confirm disabling notifications leaves the progress overlay intact.
@@ -139,16 +139,16 @@ For a manual check, use the same updated version on both computers. Confirm that
 
 The [Plugin Hub version of Profit Tracker](https://github.com/mrhappyasthma/runelite-profit-tracker/tree/0fcc15d9bb6319f64be106729a76c6c2397786a6) compares item quantities across inventory, equipment, bank, rune pouch and GE offers. Its [usage notes](https://github.com/mrhappyasthma/runelite-profit-tracker#readme) describe gaps around bank baselines, charges and storage. The source uses BSD-2-Clause. Retain its notice and disclaimer if adapting code. No third-party code or runtime dependency was added.
 
-SessionProfit receives the observed pickup quantities from Possessions. SupplyTracker combines canonical inventory and equipped quantities with rune pouch varbits once after a change. No bank scan, overlay calculation, new HTTP requests or journal entries are needed. The Finances tab updates the summary independently of the transaction ledger.
+SessionProfit receives the observed pickup quantities from Possessions. SupplyTracker combines canonical inventory and equipped quantities with rune pouch varbits once after a change. There is no extra bank scan, overlay calculation or HTTP request. The Finances tab updates the summary independently of the transaction ledger.
 
 Eat and Drink clicks expire after four ticks and require a matching quantity decrease. A potion dose uses the four-dose variant price when identifiable, otherwise its current price divided by the remaining doses. While targeting an NPC, the estimate considers losses of up to two equipped missiles and twenty of each rune per tick. These conservative limits are heuristics. Transfers, death recovery and drop actions suppress estimates while updating the baseline. A simultaneous pickup and consumption of the same item can mask the loss.
 
-For example, 2m in drops, 1m picked up and 150k in consumed supplies gives an estimated 850k session profit. A verified 970k payout for those items credits the PvM wallet once. Neither the pickup valuation nor the profit estimate adds more GP. A sale of pre-run items can generate the same coin movement, so retain Exchange’s lot and payout checks. Keep savings transfers neutral and Drop only free of wallet accounting.
+## Pickup wallet and migration
 
-In-game checks still needed. Compare the displayed costs with one food, one potion dose, a ranged kill and a spell cast from a pouch. Bank and re-equip the remaining supplies. Confirm that a sale changes only the wallet, then log out and back in to check that session profit resets. Charges and the realized proceeds from alchemy are outside the estimate.
+New PvM pickups use one PICKUP_VALUE event. Its raw field stores the matched quantity, amount stores the total GP credit and reference links to the LOOT event holding the original variant. This lets replay recover the exact credited amount without looking up prices. Zero means no usable valuation. Drop only retains plain PICKUP events. Each tick with new tracked supply costs posts one signed SUPPLY_COST debit. Session counters reset independently.
 
-## Automatic GE settlement
+The signed balance includes held GP. Available GP is the positive portion after subtracting holds. The negative portion is a shortfall. Manual expenses and new holds require available funds. A matching buy that already had a reservation can settle even after a supply debit creates a shortfall. Savings move only at the player’s request.
 
-The [offer API](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/GrandExchangeOffer.html) exposes cumulative counts and amounts. The adapter tracks uninterrupted sell offers from a known empty slot. It requires eligible quantities by the first fill and rechecks them on collection. Only a matching observed coin stack on a completed sale can fund the wallet. No tax estimate is used. The plugin never collects items or interacts with the game for the player.
+Existing journals retain prior PICKUP, CREDIT_COINS and GE_SELL records. Replay preserves those amounts without repricing any pickup. The live adapter ignores sell offers and has no payout listener. Older builds cannot decode PICKUP_VALUE or SUPPLY_COST. Keep the same updated build on both machines.
 
-Split payouts are allocated across the original fill references so older journals remain readable. Validation runs before any debit to the loot lots. Finances groups the resulting credits into one payment. Live tracking releases unused fill records immediately. Old manual decisions replay with the original checks before leftover evidence is discarded. A missing payout never creates a follow-up task.
+In-game checks still needed. Pick up a partial stack, use a potion dose, then sell the stack. Confirm the wallet changes only for the pickup and dose. Buy funded locked gear, check the unlock and actual debit, then log out and back in. Verify session counters reset while the wallet persists.

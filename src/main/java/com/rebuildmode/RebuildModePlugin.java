@@ -33,7 +33,6 @@ import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.gameval.InterfaceID;
-import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
@@ -59,10 +58,6 @@ import net.runelite.http.api.loottracker.LootRecordType;
 	tags = {"rebuild", "gear", "progress", "loot", "challenge"})
 public class RebuildModePlugin extends Plugin
 {
-	private static final List<Integer> OFFER_CONTAINERS = List.of(
-		InventoryID.GE_OFFER_0, InventoryID.GE_OFFER_1, InventoryID.GE_OFFER_2, InventoryID.GE_OFFER_3,
-		InventoryID.GE_OFFER_4, InventoryID.GE_OFFER_5, InventoryID.GE_OFFER_6, InventoryID.GE_OFFER_7);
-
 	@Inject private Client client;
 	@Inject private ClientThread clientThread;
 	@Inject private ConfigManager configs;
@@ -165,9 +160,9 @@ public class RebuildModePlugin extends Plugin
 			session.load();
 			return;
 		}
-		if (session.state.wallet())
+		if (session.state.wallet() && session.containers.supplies.flush(session.loot.possessions, session.state))
 		{
-			session.dirty |= session.containers.supplies.flush(session.loot.possessions);
+			session.publish(true);
 		}
 		if (session.state.wallet() && session.baselineTicks > 0
 			&& --session.baselineTicks == 0)
@@ -182,12 +177,6 @@ public class RebuildModePlugin extends Plugin
 			{
 				session.publish(true);
 			}
-		}
-		// The container change can arrive before the offer update in the same tick.
-		if (!session.saleCoins.isEmpty())
-		{
-			session.saleCoins.forEach(session.state.exchange::payout);
-			session.saleCoins.clear();
 		}
 		if (!session.confirmations.isEmpty())
 		{
@@ -229,21 +218,6 @@ public class RebuildModePlugin extends Plugin
 		Session session = active;
 		if (session != null && session.ready() && session.state.run > 0)
 		{
-			int slot = OFFER_CONTAINERS.indexOf(event.getContainerId());
-			if (slot >= 0)
-			{
-				var container = event.getItemContainer();
-				if (session.state.wallet() && session.baselineTicks == 0 && container != null && container.count() == 1
-					&& container.contains(ItemID.COINS))
-				{
-					session.saleCoins.put(slot, (long) container.count(ItemID.COINS));
-				}
-				else
-				{
-					session.saleCoins.remove(slot);
-				}
-				return;
-			}
 			int before = session.state.history.size();
 			session.dirty |= session.containers.update(event.getContainerId(), event.getItemContainer(),
 				session.loot.possessions, session.state);
@@ -356,19 +330,6 @@ public class RebuildModePlugin extends Plugin
 				session.containers.supplies.dropping();
 			}
 		}
-		if (event.getParam1() == InterfaceID.GeOffers.DETAILS_COLLECT
-			&& (action == MenuAction.CC_OP || action == MenuAction.CC_OP_LOW_PRIORITY)
-			&& session.ready() && session.baselineTicks == 0)
-		{
-			// A direct collection can expose the stack even if the container update was missed.
-			var widget = event.getMenuEntry().getWidget();
-			if (widget != null && widget.getItemId() == ItemID.COINS)
-			{
-				int slot = client.getVarbitValue(VarbitID.GE_SELECTEDSLOT) - 1;
-				session.state.exchange.payout(slot, widget.getItemQuantity());
-			}
-			return;
-		}
 		if ("Take".equalsIgnoreCase(event.getMenuOption()) && (action == MenuAction.GROUND_ITEM_FIRST_OPTION
 			|| action == MenuAction.GROUND_ITEM_SECOND_OPTION || action == MenuAction.GROUND_ITEM_THIRD_OPTION
 			|| action == MenuAction.GROUND_ITEM_FOURTH_OPTION || action == MenuAction.GROUND_ITEM_FIFTH_OPTION))
@@ -475,7 +436,6 @@ public class RebuildModePlugin extends Plugin
 	{
 		final UnlockOverlay unlocks = new UnlockOverlay(RebuildModePlugin.this, config);
 		final Map<Integer, Integer> confirmations = new HashMap<>();
-		final Map<Integer, Long> saleCoins = new HashMap<>();
 		final GearOverlay gearOverlay = new GearOverlay(config);
 		ContainerTracker containers;
 		boolean dirty;
@@ -810,6 +770,10 @@ public class RebuildModePlugin extends Plugin
 				return;
 			}
 			Exchange.Snapshot snapshot = Exchange.Snapshot.read(slot, offer);
+			if (!snapshot.buy() && snapshot.getState() != net.runelite.api.GrandExchangeOfferState.EMPTY)
+			{
+				return;
+			}
 			int raw = snapshot.getId();
 			if (snapshot.getState() == net.runelite.api.GrandExchangeOfferState.EMPTY
 				|| (raw > 0 && raw < client.getItemCount()))
@@ -818,13 +782,7 @@ public class RebuildModePlugin extends Plugin
 				{
 					flushTicks();
 				}
-				long before = state.balance;
 				state.exchange.observe(state, snapshot, raw == 0 ? 0 : items.canonicalize(raw), baseline);
-				if (state.balance > before)
-				{
-					client.addChatMessage(ChatMessageType.GAMEMESSAGE, "",
-						String.format("Rebuild Mode: GE sale credited %,d eligible GP.", state.balance - before), null);
-				}
 			}
 		}
 
@@ -847,7 +805,6 @@ public class RebuildModePlugin extends Plugin
 			snapshots.clear();
 			gearOverlay.setGear(Map.of());
 			confirmations.clear();
-			saleCoins.clear();
 			names.clear();
 			images.clear();
 		}
@@ -858,7 +815,6 @@ public class RebuildModePlugin extends Plugin
 			images.clear();
 			snapshots.clear();
 			confirmations.clear();
-			saleCoins.clear();
 			state.grinds.newSession();
 			baselineTicks = 3;
 			loot = new LootSession();

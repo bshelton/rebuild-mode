@@ -67,119 +67,66 @@ public class ExchangeTest
 	}
 
 	@Test
-	public void creditsObservedCoinsOnceWhenSaleClears() throws Exception
+	public void salesNeverWriteHistoryOrChangeGp() throws Exception
 	{
 		start(100);
-		pickup(ITEM, 10, "drop");
-		update(0, SELLING, 0, 0, false);
-		update(0, SELLING, 10, 20339, false);
-		state.exchange.payout(0, 19933);
-		update(0, SOLD, 10, 20339, false);
+		pickup(ITEM, 10, "old");
+		int size = state.history.size();
+		update(0, SELLING, 0, 0, true);
+		update(0, SELLING, 5, 10000, false);
+		update(0, CANCELLED_SELL, 5, 10000, false);
+		update(0, EMPTY, 0, 0, false);
+		update(0, SOLD, 10, 20000, false);
+		update(0, EMPTY, 0, 0, false);
+		assertEquals(size, state.history.size());
+		assertTrue(state.exchange.pending.isEmpty());
+		reload();
 		assertEquals(100, state.balance);
-		update(0, EMPTY, 0, 0, false);
-		assertEquals(20033, state.balance);
-		assertEquals(0, state.lots.get("drop").getRemaining());
-		assertTrue(state.exchange.pending.isEmpty());
-		update(0, EMPTY, 0, 0, false);
+		assertEquals(10, state.lots.get("old").getRemaining());
+	}
+
+	@Test
+	public void legacySaleKeepsItsOriginalCreditWithoutRepricing() throws Exception
+	{
+		start(100);
+		pickup(ITEM, 10, "old");
+		legacy(0, SOLD, 10, 20000, false);
+		review(GE_SELL, 19600);
 		reload();
-		assertEquals(20033, state.balance);
+		assertEquals(19700, state.availableGp());
+		assertEquals(0, state.lots.get("old").getRemaining());
 		assertTrue(state.exchange.pending.isEmpty());
 	}
 
 	@Test
-	public void unverifiedOrMixedSalesNeverEnterWallet()
+	public void suppliesCannotInvalidateAnAlreadyFundedOrder() throws Exception
 	{
-		start(0);
-		pickup(ITEM, 10, "drop");
-		update(0, SOLD, 10, 20000, false);
-		state.exchange.payout(1, 19600);
-		state.exchange.payout(0, 20001);
-		update(0, EMPTY, 0, 0, false);
-		assertEquals(0, state.balance);
-		assertTrue(state.exchange.pending.isEmpty());
-		state.start("PvM rebuild", List.of(), 0);
-		update(0, EMPTY, 0, 0, true);
-		pickup(ITEM, 9, "short");
-		update(0, SOLD, 10, 20000, false);
-		state.exchange.payout(0, 19600);
-		update(0, EMPTY, 0, 0, false);
-		assertEquals(0, state.balance);
-		assertEquals(9, state.lots.get("short").getRemaining());
-		assertTrue(state.exchange.pending.isEmpty());
-	}
-
-	@Test
-	public void conflictingAmountsIgnoredButVerifiedSplitFillsSettle() throws Exception
-	{
-		start(0);
-		pickup(ITEM, 20, "drop");
-		update(0, SOLD, 10, 20000, false);
-		state.exchange.payout(0, 19500);
-		state.exchange.payout(0, 19600);
-		update(0, EMPTY, 0, 0, false);
-		update(0, SELLING, 5, 10000, false);
-		update(0, SOLD, 10, 20000, false);
-		state.exchange.payout(0, 19600);
-		update(0, EMPTY, 0, 0, false);
-		assertEquals(19600, state.balance);
-		assertTrue(state.exchange.pending.isEmpty());
-		assertEquals(10, state.lots.get("drop").getRemaining());
+		start(20000);
+		assertTrue(state.exchange.reserve(state, 0, ITEM, ITEM, 10, 2000));
+		state.chargeSupplies(2500);
+		assertEquals(0, state.availableGp());
+		assertEquals(2500, state.shortfall());
+		update(0, BUYING, 5, 10000, false);
+		assertTrue(state.unlocked(ITEM));
+		assertEquals(10000, state.exchange.reserved());
+		update(0, BOUGHT, 10, 19000, false);
 		reload();
-		assertEquals(19600, state.balance);
-		assertEquals(10, state.lots.get("drop").getRemaining());
-		assertTrue(state.exchange.pending.isEmpty());
+		assertTrue(state.unlocked(ITEM));
+		assertEquals(0, state.availableGp());
+		assertEquals(1500, state.shortfall());
+		assertEquals(0, state.exchange.reserved());
 	}
 
 	@Test
-	public void replayCannotAutoCreditAnOldSaleOrReuseSlotEvidence() throws Exception
+	public void fundsReleasedOnCancellationCoverSuppliesFirst()
 	{
-		start(0);
-		pickup(ITEM, 20, "drop");
-		update(0, SOLD, 10, 20000, false);
-		state.exchange.payout(0, 19600);
-		reload();
-		update(0, EMPTY, 0, 0, true);
-		update(0, SOLD, 10, 20000, false);
+		start(20000);
+		assertTrue(state.exchange.reserve(state, 0, ITEM, ITEM, 10, 2000));
+		state.chargeSupplies(2500);
 		update(0, EMPTY, 0, 0, false);
-		assertEquals(0, state.balance);
-		assertTrue(state.exchange.pending.isEmpty());
-	}
-
-	@Test
-	public void splitSaleCannotUseLaterLootOrDoubleCredit()
-	{
-		start(0);
-		pickup(ITEM, 5, "first");
-		update(0, SELLING, 5, 10000, false);
-		long later = state.history.get(state.history.size() - 1).time + 10000;
-		state.observe(new Rebuild.Event(later, LOOT, ITEM, ITEM, 5, "late", "NPC"));
-		state.confirmPickup("late", 5);
-		update(0, SOLD, 10, 20000, false);
-		state.exchange.payout(0, 19600);
-		update(0, EMPTY, 0, 0, false);
-		assertEquals(0, state.balance);
-		assertTrue(state.exchange.pending.isEmpty());
-	}
-
-	@Test
-	public void unevenSplitRoundsOnceAndCancelledOfferDoesNotCarryAcrossSlots() throws Exception
-	{
-		start(0);
-		pickup(ITEM, 20, "batch");
-		update(0, SELLING, 2, 4001, false);
-		update(0, CANCELLED_SELL, 2, 4001, false);
-		state.exchange.payout(0, 3900);
-		update(0, EMPTY, 0, 0, false);
-		update(0, SELLING, 3, 6001, false);
-		update(0, SELLING, 9, 18007, false);
-		update(0, SOLD, 10, 20011, false);
-		state.exchange.payout(0, 19611);
-		update(0, EMPTY, 0, 0, false);
-		update(0, EMPTY, 0, 0, false);
-		reload();
-		assertEquals(19611, state.balance);
-		assertEquals(10, state.lots.get("batch").getRemaining());
-		assertTrue(state.exchange.pending.isEmpty());
+		assertEquals(17500, state.availableGp());
+		assertEquals(0, state.shortfall());
+		assertFalse(state.unlocked(ITEM));
 	}
 
 	// Feed historical snapshots directly, as ProfileStore does when replaying

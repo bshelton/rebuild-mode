@@ -1,8 +1,6 @@
 package com.rebuildmode;
 
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.Value;
@@ -73,6 +71,7 @@ final class Exchange
 		long amount;
 		long observedAt;
 		boolean debitOnly;
+		boolean funded;
 		@lombok.With long budget;
 		@lombok.With String exclusion;
 
@@ -110,95 +109,6 @@ final class Exchange
 	private final Map<Integer, Snapshot> slots = new HashMap<>();
 	private final Map<Integer, String> uncertain = new HashMap<>();
 	final Map<String, Fill> pending = new LinkedHashMap<>();
-	// Only the current live offer can supply collection evidence. The journal
-	// still replays old manual settlements, but never queues them for the player.
-	private final Map<Integer, List<Fill>> sales = new HashMap<>();
-	private final Map<Integer, Long> payouts = new HashMap<>();
-
-	void payout(int slot, long coins)
-	{
-		Snapshot order = slots.get(slot);
-		if (sales.containsKey(slot) && order.filled == order.total && coins > 0 && coins <= order.amount)
-		{
-			payouts.merge(slot, coins, (previous, current) -> previous.equals(current) ? previous : 0L);
-		}
-	}
-
-	private void trackSale(Rebuild state, Snapshot old, Snapshot next, Fill fill, boolean baseline)
-	{
-		int slot = next.slot;
-		List<Fill> parts = sales.get(slot);
-		if (!baseline && (next.state == SELLING || next.state == SOLD))
-		{
-			boolean continued = next.follows(old);
-			if (continued && next.filled == old.filled && next.amount == old.amount)
-			{
-				return;
-			}
-			if (fill != null && !fill.isAmbiguous() && fill.id != ItemID.COINS
-				&& (fill.quantity == next.filled ? available(state.lots, fill) >= next.total : continued && parts != null))
-			{
-				if (fill.quantity == next.filled)
-				{
-					parts = new ArrayList<>();
-					sales.put(slot, parts);
-				}
-				parts.add(fill);
-				payouts.remove(slot);
-				return;
-			}
-		}
-		sales.remove(slot);
-		Long coins = payouts.remove(slot);
-		if (!baseline && next.state == EMPTY && parts != null && old.state == SOLD
-			&& coins != null && coins > 0 && state.balance <= Long.MAX_VALUE - coins)
-		{
-			credit(state, parts, old, coins);
-		}
-	}
-
-	private void credit(Rebuild state, List<Fill> parts, Snapshot sold, long coins)
-	{
-		Fill first = parts.get(0);
-		if (sold.filled != sold.total || available(state.lots, first) < sold.total
-			|| sold.amount > Integer.MAX_VALUE || coins < parts.size())
-		{
-			return;
-		}
-		// Preserve the existing per-fill journal format. Allocate the one observed
-		// payout proportionally, carrying rounding forward to the last fill.
-		long[] credits = new long[parts.size()];
-		long gross = 0;
-		long allocated = 0;
-		long quantity = 0;
-		for (int i = 0; i < parts.size(); i++)
-		{
-			Fill part = parts.get(i);
-			gross += part.amount;
-			quantity += part.quantity;
-			long remaining = coins - allocated;
-			long minimum = Math.max(1, remaining - (sold.amount - gross));
-			long maximum = Math.min(part.amount, remaining - (parts.size() - i - 1));
-			long share = Math.max(minimum, Math.min(maximum, coins * gross / sold.amount - allocated));
-			if (part.id != first.id || part.observedAt < first.observedAt || share <= 0 || share > part.amount)
-			{
-				return;
-			}
-			credits[i] = share;
-			allocated += share;
-		}
-		if (quantity != sold.total || gross != sold.amount || allocated != coins)
-		{
-			return;
-		}
-		for (int i = 0; i < parts.size(); i++)
-		{
-			Fill part = parts.get(i);
-			pending.put(part.reference, part);
-			state.apply(Rebuild.Event.action(GE_SELL, part.id, credits[i], part.reference, parts.size() == 1 ? "GE sale" : "Split sale " + first.reference));
-		}
-	}
-
 	long reserved()
 	{
 		long total = 0;
@@ -245,6 +155,12 @@ final class Exchange
 
 	void observe(Rebuild state, Snapshot next, int canonical, boolean baseline)
 	{
+		// Sell offers carry no budget information. An empty slot still matters for
+		// a subsequent purchase. Never journal a sale or listen for its proceeds.
+		if (next.state != EMPTY && !next.buy())
+		{
+			return;
+		}
 		Snapshot old = slots.get(next.slot);
 		Reservation order = reservations.get(next.slot);
 		boolean release = order != null && next.state == EMPTY;
@@ -259,8 +175,7 @@ final class Exchange
 		state.apply(new Rebuild.Event(System.currentTimeMillis(), baseline ? GE_BASELINE : GE_UPDATE,
 			canonical, next.id, next.amount, next.key(), note));
 		Fill fill = pending.get(ref);
-		trackSale(state, old, next, fill, baseline);
-		if (funded && fill != null && !fill.isAmbiguous() && fill.amount <= state.availableGp())
+		if (funded && fill != null && !fill.isAmbiguous())
 		{
 			state.apply(Rebuild.Event.action(GE_BUY, canonical, fill.amount, ref,
 				fill.debitOnly ? "GE purchase (re-lock kept)" : "GE purchase"));
@@ -314,7 +229,7 @@ final class Exchange
 				reason = "No positive transaction amount could be verified.";
 			}
 			pending.put(ref, new Fill(ref, next.slot, e.id, next.buy(), quantity, amount, e.time,
-				order != null && order.revoked, balance, reason));
+				order != null && order.revoked, order != null && !mismatch && e.kind == GE_UPDATE, balance, reason));
 		}
 	}
 
@@ -331,7 +246,8 @@ final class Exchange
 		pending.replaceAll((ref, fill) -> fill.buy && fill.id == id ? fill.withExclusion("Manually re-locked after this purchase.") : fill);
 	}
 
-	static long available(Map<String, LootLot> lots, Fill fill)
+	// Legacy sales are replayed only to preserve previously earned GP.
+	private static long available(Map<String, LootLot> lots, Fill fill)
 	{
 		return lots.values().stream().filter(l -> l.getDrop().id == fill.id && l.getDrop().time <= fill.observedAt).mapToLong(LootLot::getRemaining).sum();
 	}
@@ -366,10 +282,11 @@ final class Exchange
 			require(!fill.isAmbiguous() && e.amount > 0 && e.amount <= fill.amount);
 			if (e.kind == GE_BUY)
 			{
-				require(fill.buy && e.amount == fill.amount && fill.budget >= e.amount
-					&& state.availableGp() >= e.amount && state.rule.equals("PvM rebuild"));
+				// A valid hold was funded before subsequent supplies were consumed.
+				require(fill.buy && e.amount == fill.amount && state.wallet()
+					&& (fill.funded || (fill.budget >= e.amount && state.availableGp() >= e.amount)));
 				spent(e.amount);
-				state.balance -= e.amount;
+				state.balance = Math.subtractExact(state.balance, e.amount);
 				state.catalog.add(e.id);
 				if (!fill.debitOnly && !state.unlocked(e.id))
 				{

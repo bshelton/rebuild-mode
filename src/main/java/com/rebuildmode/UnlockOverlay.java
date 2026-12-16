@@ -86,6 +86,7 @@ final class UnlockOverlay extends Overlay
 		String source;
 		switch (grant.kind)
 		{
+			case PICKUP_VALUE:
 			case PICKUP:
 			case CONFIRM_DROP: source = "Drop | " + grant.note; break;
 			case DIARY_REWARD: source = count == 1 ? grant.note : "Diary rewards"; break;

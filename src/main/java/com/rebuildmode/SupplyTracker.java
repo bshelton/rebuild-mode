@@ -116,7 +116,7 @@ final class SupplyTracker
 		return price <= 0 ? 0 : Math.max(1, Math.round((double) price / doses));
 	}
 
-	boolean flush(Possessions possessions)
+	boolean flush(Possessions possessions, Rebuild state)
 	{
 		if (!dirty)
 		{
@@ -171,7 +171,7 @@ final class SupplyTracker
 		SessionProfit.Snapshot before = possessions.profit.snapshot();
 		possessions.profit.observe(held, ammo, runes, tick, client.getLocalPlayer().getInteracting() instanceof NPC,
 			moving, items::getItemPrice);
-		return before != possessions.profit.snapshot();
+		return possessions.profit.postCosts(state, before);
 	}
 
 	private boolean visible(int component)

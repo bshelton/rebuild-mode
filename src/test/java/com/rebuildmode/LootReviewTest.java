@@ -25,7 +25,7 @@ public class LootReviewTest
 	}
 
 	@Test
-	public void sessionSeparatesDroppedAndPickedUpFromWallet() throws Exception
+	public void onlyPickedValueFundsWallet() throws Exception
 	{
 		state.start("PvM rebuild", List.of(), 500);
 		loot.possessions.update(Possessions.Location.INVENTORY, Map.of(), Map.of(), 1, false, state);
@@ -33,7 +33,7 @@ public class LootReviewTest
 		loot.possessions.take(id, 3, true);
 		loot.possessions.update(Possessions.Location.INVENTORY, Map.of(id, 1L), Map.of(id, 1L), 4, false, state);
 		View current = view();
-		assertEquals(500, current.balance);
+		assertEquals(1000500, current.balance);
 		assertEquals(String.format("%,d", 2000000), current.loot);
 		assertEquals(String.format("%,d", 1000000), current.picked);
 		SwingUtilities.invokeAndWait(() ->

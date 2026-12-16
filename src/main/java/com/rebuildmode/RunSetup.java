@@ -85,7 +85,7 @@ final class RunSetup extends JPanel
 		JPanel intro = panel(new BorderLayout(0, 10));
 		intro.add(header, BorderLayout.NORTH);
 		JPanel modes = panel(new GridLayout(1, 2, 12, 0));
-		modes.add(mode("PvM rebuild", "Drops and GE buys funded with eligible GP.", true));
+		modes.add(mode("PvM rebuild", "Pickups minus supplies fund GE buys.", true));
 		modes.add(mode("Drop only", "Obtain items first, then buy more freely on the GE.", false));
 		intro.add(modes, BorderLayout.CENTER);
 		add(intro, BorderLayout.NORTH);

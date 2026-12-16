@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.Value;
-import net.runelite.api.gameval.ItemID;
 
 // Session-only evidence. Inventory changes alone never establish a pickup.
 final class Possessions
@@ -191,22 +190,12 @@ final class Possessions
 			state.acquired(take.canonical);
 			return;
 		}
-		boolean coins = state.wallet() && takeId == ItemID.COINS;
-		if (coins && state.balance > Long.MAX_VALUE - delta)
-		{
-			return;
-		}
 		for (int i = matches.size() - 1; i >= 0 && delta > 0; i--)
 		{
 			Rebuild.Event drop = matches.get(i);
 			long quantity = Math.min(drop.amount, delta);
 			long price = observed.remove(drop.reference).price;
-			state.confirmPickup(drop.reference, quantity);
-			if (coins)
-			{
-				state.apply(Rebuild.Event.action(Rebuild.Kind.CREDIT_COINS, drop.id, quantity, drop.reference,
-					"Auto pickup | " + drop.note));
-			}
+			state.collect(drop, quantity, price);
 			profit.pickup(price, quantity);
 			delta -= quantity;
 		}

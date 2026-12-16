@@ -284,7 +284,7 @@ final class Grinds
 				entry.completed = e.kind == COMPLETE_GOAL;
 				if (entry.completed)
 				{
-					entry.closingBalance = s.balance;
+					entry.closingBalance = s.availableGp();
 					completed.add(0, entry.snapshot(e.id));
 				}
 				entries.remove(e.id);

@@ -53,12 +53,12 @@ Equipment cards show last-observed inventory, worn and bank quantities for this 
 
 ## Automatic loot tracking
 
-1. Enable RuneLite’s **Loot Tracker** for NPC drops. **Loot** shows the estimated value dropped and picked up since login or plugin restart. For example, 2m dropped and 1m picked up means you collected items worth roughly 1m. Neither estimate funds the wallet.
+1. Enable RuneLite’s **Loot Tracker** for NPC drops. **Loot** shows the estimated value dropped and picked up since login or plugin restart. For example, 2m dropped and 1m picked up means you collected items worth roughly 1m. Only matched pickups fund the PvM wallet.
 2. With **Auto-confirm pickups** enabled, a **Take** click and a matching inventory gain within 8 ticks count up to the observed quantity of that exact item variant from the previous 200 ticks. Repeated stacks are matched newest first. Only the amount received counts. An unrelated identical stack can be mistaken for a pickup. Missing events, partial stacks taken later and items sent directly to storage can be missed.
 3. There is no drop confirmation queue. Earlier history stays intact and old unconfirmed drops receive no retroactive credit. A missed unlock can be corrected through the right-click menu.
-4. Search **Loot** by item, ID or source. In PvM, **Remove quantity** records losses or consumption without changing GP. Remaining quantities help attribute GE sales and can differ from what is in your bank.
+4. Search **Loot** by item, ID or source. Each new PvM pickup shows its wallet credit. Unpriced loot still unlocks gear but adds no GP.
 
-Matched coin pickups immediately credit the PvM wallet once. Non-coin pickups only earn GP when sold. Use **Credit coins** only for an older uncredited coin lot.
+Coin stacks count at face value. For other items the plugin uses RuneLite’s unit price when the drop was observed, multiplied by the quantity you picked up. Later price changes and GE sales have no effect. Historical pickups retain their original treatment. Use the updated version on all computers before playing.
 
 ## Achievement diary gear
 
@@ -76,24 +76,24 @@ The initial [reward mapping](../src/main/java/com/rebuildmode/QuestReward.java) 
 
 **Available** is the amount you can spend. **Save GP** moves part of it to a named pot such as Whip or Boots. **Withdraw** moves savings back. Transfers never move in-game coins or count as earnings. Pots belong to the current run and start empty on a new run.
 
-Use **Add income** or **Log expense** once per activity for amounts the plugin missed, including skilling, alchemy or supplies. Enter a positive amount such as 250k and optionally add a source. Include only GP that has not already been counted. The wallet does not follow your bank balance.
+Use **Add income** or **Log expense** once per activity for amounts the plugin missed, such as supplies the plugin cannot detect. Enter a positive amount such as 250k and optionally add a source. Include only GP that has not already been counted. The wallet does not follow your bank balance.
 
 ### How profitable was the trip?
 
 Enable RuneLite’s **Loot Tracker** and Rebuild Mode’s **Auto-confirm pickups**. Open **Finances → Breakdown** to see the supplies counted since login. The estimate resets on logout, plugin restart or a new run. It’s available in PvM rebuild only.
 
-If a Slayer task drops 2m, you collect 1m and use 150k of supplies, estimated profit is **850k**. Selling those items later adds the verified proceeds to your wallet once. Your estimate stays at 850k. Savings transfers and manual wallet adjustments also leave it unchanged.
+If a Slayer task drops 2m, you collect 1m and use 150k of supplies, you earn **850k eligible GP**. Selling the loot has no effect. A funded 500k upgrade leaves 350k available.
+
+If supplies cost more than your available GP, the wallet shows zero and the shortfall. Future income covers that shortfall first. Savings remain set aside, and offers you already funded can finish. Cancelling an offer releases the hold against any shortfall.
 
 - **Food and drinks** count when an Eat or Drink action matches an item decrease. Potions use one dose at a time. Multi-bite foods and unusual item variants can be inaccurate.
 - **Ammunition and runes** count small stack decreases while targeting an NPC. Rune pouch quantities are included. Charged weapons, stored ammunition, indirect damage and spells without an NPC target can be missed.
 - **Partial** means some items had missing prices or values that could not be counted. Skipped pickups, banked rewards and unobserved supplies can also affect the estimate.
 
-### Automatic GE transactions
+### Gear purchases
 
-**Finances** shows wallet changes with item icons, dates and signed amounts. Use the filter for income, spending, manual entries, GE activity or savings. There’s no review queue.
+**Finances** shows pickup credits, supply costs, funded purchases, adjustments and transfers. You can filter the ledger by category. New GE sales are ignored. Older sale credits remain visible in the ledger.
 
-- **Sales** count when you have enough eligible pickups for the full offer by the first fill. Let the offer finish, then collect all the coins together. Rebuild Mode credits the observed payout once the sold offer clears, even if it filled in several steps. The ledger shows one payment. The client cannot distinguish identical items from different sources.
-- **Unverified sales** leave the wallet unchanged. These include offers already open at login, cancelled sales, insufficient eligible loot and missing or conflicting payouts. Collecting partway through can leave earlier proceeds uncounted. History keeps observed changes. No action is required.
 - **Funded gear** in PvM rebuild can pass the active GE guard when available eligible GP covers the entire new offer. The plugin reserves quantity × unit price for that slot. A matching live purchase fill debits the actual cost and unlocks the item immediately, even on a partial fill. The game still handles collection. Price improvements and cancellations release unused GP. A subsequent re-lock keeps the remaining funds reserved and prevents later fills on that order from granting permission again.
 - **Available GP** excludes holds. Finances shows the reserved amount. For example, with 1,000 GP, bidding 400 each for two helmets leaves 200 available. Buying the first for 350 leaves 250 available and 400 reserved. Cancelling the rest returns availability to 650.
 - **Other purchases** leave the wallet and unlocks unchanged. Unlocked gear can be bought again without another debit.

@@ -4,7 +4,7 @@ Start a gear rebuild on your existing account without clearing your bank. Choose
 
 ## Choose your rules
 
-- **PvM rebuild** uses a virtual GP wallet. Set aside savings, log income or expenses and unlock locked gear when a funded GE purchase fills.
+- **PvM rebuild** uses a virtual GP wallet. Matched NPC pickups add their estimated value, supplies reduce it, and funded GE buys unlock gear.
 - **Drop only** uses Bronzeman-style unlocks for gear and supplies. Obtain an item once, then buy more on the GE. Selling it keeps the unlock. This mode has no wallet.
 
 Both modes let you set goals, track your current grind on the overlay and manually correct unlocks.
@@ -15,11 +15,13 @@ Open **Drop sources** from an item or goal to compare monsters and drop rates. Y
 
 1. Log in and click the gold lock with the green arrow in RuneLite’s sidebar. Select **Open dashboard → Start run**.
 2. Choose a mode and enter your starting GP. Use `1m` for one million. Pick gear individually or review a gear scan of your bank, inventory, equipment, Collection Log or Achievement Diaries.
-3. Select **Start run**. Enable RuneLite’s **Loot Tracker**. The **Loot** tab compares estimated drops with matched pickups. Leave unwanted drops behind without reviewing them. Only collected coins and verified sale proceeds automatically fund the PvM wallet.
+3. Select **Start run**. Enable RuneLite’s **Loot Tracker**. The **Loot** tab compares estimated drops with matched pickups. Leave unwanted drops behind without reviewing them. Keep **Auto-confirm pickups** enabled for automatic wallet credits.
 
-In PvM rebuild, **Finances → Breakdown** shows estimated session profit from matched pickups minus food, drinks, ammunition and combat runes. This estimate resets on logout and never changes your wallet.
+In PvM rebuild, **Finances → Breakdown** shows estimated session profit from matched pickups minus food, drinks, ammunition and combat runes. The session display resets on logout. Your wallet keeps the credits and costs.
 
-The wallet records matched GE payouts automatically, including sales filled in several steps and collected together. Unverified activity stays in History without prompting you.
+For example, picking up 1m of loot and using 150k in supplies earns 850k eligible GP. A funded 500k upgrade leaves 350k. Selling loot has no effect.
+
+**Upgrading an existing run?** Existing balances carry over. Old pickups are never repriced. Use the updated version on every computer before recording new activity. Older versions cannot read the new wallet records.
 
 By default, the GE restriction covers gear. You can also enable equip blocking in Rebuild Mode settings.
 

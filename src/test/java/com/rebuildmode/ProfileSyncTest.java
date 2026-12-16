@@ -31,6 +31,35 @@ public class ProfileSyncTest
 	}
 
 	@Test
+	public void walletHandoffPreservesOldBalanceAndNewNetEarnings() throws IOException
+	{
+		Rebuild pc = start();
+		int id = net.runelite.api.gameval.ItemID.DRAGON_BONES;
+		pc.observe(Rebuild.Event.action(Rebuild.Kind.LOOT, id, 10, "legacy", "Dragon"));
+		pc.confirmPickup("legacy", 10);
+		String old = pack(pc);
+		Rebuild mac = ProfileSync.unpack(KEY, old);
+		assertEquals(123, mac.availableGp());
+		Rebuild.Event drop = Rebuild.Event.action(Rebuild.Kind.LOOT, id, 10, "current", "Dragon");
+		mac.observe(drop);
+		mac.collect(drop, 4, 500);
+		mac.chargeSupplies(125);
+		Rebuild back = sync.select(pc, Map.of("pc", old, "mac", pack(mac)));
+		assertEquals(1998, back.availableGp());
+		assertEquals(2000, back.lots.get("current").getCreditedGp());
+		try
+		{
+			back.collect(drop, 4, 800);
+			fail("A second pickup credit must be rejected");
+		}
+		catch (IllegalArgumentException expected)
+		{
+			// The original pickup already consumed this reference.
+		}
+		assertEquals(1998, back.availableGp());
+	}
+
+	@Test
 	public void migrateAndSwitchBack() throws IOException
 	{
 		Rebuild first = start();

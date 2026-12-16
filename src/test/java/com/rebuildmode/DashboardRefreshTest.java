@@ -96,24 +96,26 @@ public class DashboardRefreshTest
 	}
 
 	@Test
-	public void collectedSplitSaleShowsOnePayoutWithNoSlotNumbers() throws Exception
+	public void walletShowsPickupAndSupplyCostsWithoutSaleRows() throws Exception
 	{
 		state.start("PvM rebuild", List.of(), 100);
-		state.observe(Rebuild.Event.action(LOOT, id, 2, "helm", "Boss"));
-		state.confirmPickup("helm", 2);
-		state.exchange.observe(state, new Exchange.Snapshot(0, EMPTY, 0, 0, 0, 0, 0), 0, true);
-		state.exchange.observe(state, new Exchange.Snapshot(0, SELLING, id, 2, 100, 1, 100), id, false);
-		state.exchange.observe(state, new Exchange.Snapshot(0, SOLD, id, 2, 100, 2, 200), id, false);
-		state.exchange.payout(0, 196);
-		state.exchange.observe(state, new Exchange.Snapshot(0, EMPTY, 0, 0, 0, 0, 0), 0, false);
+		Rebuild.Event drop = Rebuild.Event.action(LOOT, id, 2, "helm", "Boss");
+		state.observe(drop);
+		state.collect(drop, 2, 100);
+		state.chargeSupplies(50);
 		SwingUtilities.invokeAndWait(() ->
 		{
 			WalletLedger ledger = new WalletLedger();
+			ledger.showView(view(), 0);
+			assertTrue(labels(ledger).contains("Rune full helm × 2"));
+			assertTrue(labels(ledger).contains("+200 GP"));
+			assertTrue(labels(ledger).contains("-50 GP"));
 			ledger.showView(view(), 4);
-			assertTrue(labels(ledger).contains("Sold Rune full helm"));
-			assertTrue(labels(ledger).contains("+196 GP"));
-			assertFalse(labels(ledger).contains("GE-"));
-			assertFalse(labels(ledger).contains("Slot"));
+			assertTrue(labels(ledger).contains("No matching entries"));
+			ledger.showView(view(), 6);
+			assertFalse(labels(ledger).contains("Supplies"));
+			ledger.showView(view(), 7);
+			assertTrue(labels(ledger).contains("Supplies"));
 		});
 	}
 

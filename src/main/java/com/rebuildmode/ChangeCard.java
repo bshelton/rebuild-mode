@@ -43,7 +43,7 @@ final class ChangeCard extends JPanel
 			try
 			{
 				long value = RunSetup.parseGP(amount.getText());
-				long after = Math.addExact(view.balance, increase ? value : -value);
+				long after = increase ? Math.addExact(view.balance, Math.max(0, value - view.shortfall)) : view.balance - value;
 				if (after < 0)
 				{
 					throw new NumberFormatException();

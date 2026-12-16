@@ -6,7 +6,7 @@ import java.util.Set;
 import java.util.function.IntToLongFunction;
 import lombok.Value;
 
-// Client-thread estimates only. Nothing here creates a wallet entry or unlock.
+// Session totals reset on login. Only new supply costs affect the persistent wallet here.
 final class SessionProfit
 {
 	enum Cost { FOOD, DRINK, AMMO, RUNES }
@@ -48,6 +48,7 @@ final class SessionProfit
 
 	private long picked;
 	private long spent;
+	private long posted;
 	private final long[] costs = new long[Cost.values().length];
 	private boolean missingLoot;
 	private boolean missingCost;
@@ -91,6 +92,21 @@ final class SessionProfit
 			spent += price * quantity;
 		}
 		snapshot = null;
+	}
+
+	boolean postCosts(Rebuild state, Snapshot before)
+	{
+		Snapshot after = snapshot();
+		if (after == before)
+		{
+			return false;
+		}
+		if (state.wallet() && spent > posted)
+		{
+			state.chargeSupplies(spent - posted);
+			posted = spent;
+		}
+		return true;
 	}
 
 	void click(int id, Cost category, long price, int tick)

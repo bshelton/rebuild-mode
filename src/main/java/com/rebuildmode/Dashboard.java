@@ -75,7 +75,7 @@ final class Dashboard
 	private final JComboBox<String> style = new JComboBox<>(new String[]{"All styles", "Melee", "Ranged", "Magic"});
 	private final JComboBox<String> slot = new JComboBox<>();
 	private final JComboBox<String> owned = new JComboBox<>(new String[]{"Any ownership", "Seen", "Absent", "Unknown"});
-	private final JComboBox<String> moneyFilter = new JComboBox<>(new String[]{"All entries", "Income", "Spending", "Manual", "Grand Exchange", "Savings"});
+	private final JComboBox<String> moneyFilter = new JComboBox<>(new String[]{"All entries", "Income", "Spending", "Manual", "Grand Exchange", "Savings", "Pickups", "Supplies"});
 	private final DropSourcesPanel drops = new DropSourcesPanel();
 	private final GoalsPanel goals = new GoalsPanel(() ->
 	{
@@ -438,7 +438,7 @@ final class Dashboard
 		{
 			Rebuild.Kind kind = view.history.get(i).kind;
 			journalChanged |= kind != ACTIVE_TICKS && kind != GRIND_LOOT;
-			moneyChanged |= kind == GE_BUY || kind == GE_SELL || kind == CREDIT_COINS || kind == ADJUST_GP;
+			moneyChanged |= kind == PICKUP_VALUE || kind == SUPPLY_COST || kind == GE_BUY || kind == GE_SELL || kind == CREDIT_COINS || kind == ADJUST_GP;
 		}
 		stale[0] |= imagesChanged || !view.catalog.equals(previous.catalog) || !view.permissions.equals(previous.permissions)
 			|| !view.goals.equals(previous.goals) || view.grind != previous.grind
@@ -475,7 +475,9 @@ final class Dashboard
 			case 0: refreshCards(); break;
 			case 1: review.showView(view); break;
 			case 2:
-				available.setText(view.gp + " GP");
+				available.setForeground(view.shortfall > 0 ? RunSetup.GOLD : RunSetup.MINT);
+				available.setText(view.shortfall > 0 ? String.format("0 GP  ·  %,d short", view.shortfall) : view.gp + " GP");
+				available.setToolTipText(view.shortfall > 0 ? String.format("Next %,d GP covers supplies", view.shortfall) : null);
 				savings.setText(String.format("%,d GP", view.savedGp));
 				holds.setText(String.format("%,d GP", view.reserved));
 				withdraw.setEnabled(!view.savings.isEmpty());
@@ -604,6 +606,7 @@ final class Dashboard
 				case QUEST_REWARD: status = event.note; break;
 				case GE_BUY: status = "Funded purchase"; break;
 				case STARTER: status = "Starter"; break;
+				case PICKUP_VALUE:
 				case PICKUP:
 				case CONFIRM_DROP: status = "Confirmed drop"; break;
 				default: status = "Manual";
@@ -664,7 +667,7 @@ final class Dashboard
 		if (confirm(diaries ? "Unlock diary rewards" : "Unlock quest rewards", new Object[]{
 			diaries ? "Highest completed tiers. Keep only rewards you have claimed."
 				: "Unlock selected rewards from completed quests in this run?", list,
-			"Permissions only. This adds no GP or eligible loot."}))
+			"Unlocks only. Your GP stays the same."}))
 		{
 			List<Reward> selected = new ArrayList<>();
 			for (int i = 0; i < choices.size(); i++)
@@ -743,7 +746,8 @@ final class Dashboard
 					? "OBTAINED" : e.kind.name();
 				String line = "Run " + run + "    " + date(e) + "    " + action + "    "
 					+ (e.kind == CLEAR ? "" : money ? String.format("%+,d GP", e.kind == GE_BUY ? -e.amount : e.amount)
-						: e.kind == ADJUST_GP ? String.format("%+,d GP", e.amount)
+						: e.kind == PICKUP_VALUE ? view.name(e.id) + " × " + e.raw + String.format("    %+,d GP", e.amount)
+						: e.kind == ADJUST_GP || e.kind == SUPPLY_COST ? String.format("%+,d GP", e.amount)
 						: e.kind == BOSS_KC ? "Observed KC " + e.amount
 						: e.kind == GOAL_SETTINGS ? view.name(e.id) + " | Target " + Math.abs(e.amount)
 							+ (e.amount < 0 ? " GP" : " KC") + " | " + e.reference
@@ -857,6 +861,8 @@ final class Dashboard
 			case 2: return event.kind == GE_BUY || event.amount < 0;
 			case 3: return event.kind == ADJUST_GP;
 			case 4: return event.kind == GE_BUY || event.kind == GE_SELL;
+			case 6: return event.kind == PICKUP_VALUE || event.kind == CREDIT_COINS;
+			case 7: return event.kind == SUPPLY_COST;
 			default: return false;
 		}
 	}

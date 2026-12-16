@@ -29,7 +29,7 @@ public class SessionProfitTest
 	}
 
 	@Test
-	public void matchingPickupsDriveProfitWithoutFundingWallet()
+	public void matchingPickupsLessSuppliesFundGearWithoutSale()
 	{
 		Rebuild state = new Rebuild();
 		state.start("PvM rebuild", List.of(), 500);
@@ -43,21 +43,28 @@ public class SessionProfitTest
 		Map<Integer, Long> gain = Map.of(DRAGON_BONES, 100L);
 		held.update(Possessions.Location.INVENTORY, gain, gain, 3, false, state);
 		assertEquals(1000000, held.profit.snapshot().net());
-		int entries = state.history.size();
+		SessionProfit.Snapshot before = held.profit.snapshot();
 		held.profit.observe(Map.of(SHARK, 1L), 0, Set.of(), 4, false, false, id -> 0);
 		held.profit.click(SHARK, FOOD, 150000, 4);
 		held.profit.observe(Map.of(), 0, Set.of(), 5, false, false, id -> 0);
 		assertEquals(850000, held.profit.snapshot().net());
-		assertEquals(500, state.balance);
-		assertEquals(entries, state.history.size());
+		assertTrue(held.profit.postCosts(state, before));
+		held.profit.postCosts(state, before);
+		assertEquals(850500, state.availableGp());
 		state.moveSavings("Gear", 200, false);
 		assertEquals(850000, held.profit.snapshot().net());
 		state.exchange.observe(state, new Exchange.Snapshot(0, EMPTY, 0, 0, 0, 0, 0), 0, true);
 		state.exchange.observe(state, new Exchange.Snapshot(0, SELLING, DRAGON_BONES, 100, 10000, 0, 0), DRAGON_BONES, false);
 		state.exchange.observe(state, new Exchange.Snapshot(0, SOLD, DRAGON_BONES, 100, 10000, 100, 1000000), DRAGON_BONES, false);
-		state.exchange.payout(0, 970000);
+		assertEquals(850300, state.availableGp());
 		state.exchange.observe(state, new Exchange.Snapshot(0, EMPTY, 0, 0, 0, 0, 0), 0, false);
-		assertEquals(970300, state.availableGp());
+		assertEquals(850300, state.availableGp());
+		assertTrue(state.exchange.reserve(state, 0, RUNE_FULL_HELM, RUNE_FULL_HELM, 1, 500000));
+		state.exchange.observe(state, new Exchange.Snapshot(0, BOUGHT, RUNE_FULL_HELM, 1, 500000, 1, 500000),
+			RUNE_FULL_HELM, false);
+		assertEquals(350300, state.availableGp());
+		assertTrue(state.unlocked(RUNE_FULL_HELM));
+		assertEquals(200, state.savedGp);
 		assertEquals(850000, held.profit.snapshot().net());
 		assertEquals(0, new LootSession().possessions.profit.snapshot().net());
 	}

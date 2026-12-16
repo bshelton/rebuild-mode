@@ -16,12 +16,9 @@ import java.util.Set;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JSpinner;
 import javax.swing.JTextField;
-import javax.swing.SpinnerNumberModel;
 import net.runelite.client.util.AsyncBufferedImage;
 
 final class LootReview extends JPanel
@@ -94,7 +91,7 @@ final class LootReview extends JPanel
 			return;
 		}
 		hint.setText("Session estimates   ·   Dropped " + view.loot + " GP   ·   Picked up " + view.picked + " GP"
-			+ (view.wallet ? "   ·   Only coins and sale proceeds count as income." : ""));
+			+ (view.wallet ? "   ·   Pickups add GP. Supplies subtract GP." : ""));
 		List<Rebuild.Event> drops = new ArrayList<>();
 		view.lots.values().forEach(lot -> drops.add(lot.getDrop()));
 		Collections.reverse(drops);
@@ -148,7 +145,7 @@ final class LootReview extends JPanel
 		detail.setOpaque(false);
 		String item = snapshot.name(drop.id);
 		LootLot lot = snapshot.lots.get(drop.reference);
-		String quantity = " × " + lot.getConfirmed() + (snapshot.wallet ? "   ·   " + lot.getRemaining() + " remaining" : "");
+		String quantity = " × " + lot.getConfirmed();
 		JLabel heading = RunSetup.label(item + quantity, 14, RunSetup.MINT);
 		heading.setToolTipText(heading.getText());
 		detail.add(heading);
@@ -156,64 +153,11 @@ final class LootReview extends JPanel
 		source.setToolTipText(source.getText());
 		detail.add(source);
 		row.add(detail, BorderLayout.CENTER);
-		JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-		actions.setOpaque(false);
-		if (snapshot.wallet && lot.getRemaining() > 0)
+		if (snapshot.wallet && lot.getCreditedGp() >= 0)
 		{
-			if (drop.raw == net.runelite.api.gameval.ItemID.COINS && drop.id == drop.raw)
-			{
-				actions.add(Dashboard.button("Credit coins", () ->
-				{
-					long gp = lot.getRemaining();
-					if (JOptionPane.showConfirmDialog(this, new ChangeCard(snapshot, drop.id, "Credit coins", String.format("%,d   →   %,d GP", snapshot.balance, snapshot.balance + gp)),
-						"Credit confirmed pickup", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION)
-					{
-						snapshot.edit.accept(s -> s.apply(Rebuild.Event.action(Rebuild.Kind.CREDIT_COINS,
-							drop.id, gp, drop.reference, drop.note)));
-					}
-				}));
-			}
-			actions.add(Dashboard.button("Remove quantity", () -> remove(snapshot, lot)));
+			String gp = lot.getCreditedGp() == 0 ? "Unpriced" : String.format("+%,d GP", lot.getCreditedGp());
+			row.add(RunSetup.label(gp, 14, RunSetup.GOLD), BorderLayout.EAST);
 		}
-		row.add(actions, BorderLayout.EAST);
 		return row;
-	}
-
-	private void remove(View snapshot, LootLot lot)
-	{
-		Rebuild.Event drop = lot.getDrop();
-		JSpinner quantity = new JSpinner(new SpinnerNumberModel(1L, 1L, lot.getRemaining(), 1L));
-		JTextField reason = new JTextField();
-		ChangeCard preview = new ChangeCard(snapshot, drop.id, snapshot.name(drop.id), lot.getRemaining() + " eligible");
-		Object[] message = {preview, "Remove quantity", quantity, "Reason (optional)", reason};
-		if (JOptionPane.showOptionDialog(this, message, "Remove eligible quantity", JOptionPane.OK_CANCEL_OPTION,
-			JOptionPane.PLAIN_MESSAGE, null, new String[]{"Remove", "Cancel"}, "Cancel") == 0)
-		{
-			Long amount = amount(quantity, lot.getRemaining());
-			String note = reason.getText().isBlank() ? "Removed from eligible loot" : reason.getText().trim();
-			if (amount != null)
-			{
-				snapshot.edit.accept(s -> s.apply(Rebuild.Event.action(Rebuild.Kind.REMOVE_LOOT, drop.id, amount, drop.reference, note)));
-			}
-		}
-	}
-
-	private Long amount(JSpinner spinner, long max)
-	{
-		try
-		{
-			spinner.commitEdit();
-			long value = ((Number) spinner.getValue()).longValue();
-			if (value > 0 && value <= max)
-			{
-				return value;
-			}
-		}
-		catch (java.text.ParseException ex)
-		{
-			// Show the same bounds guidance as an out-of-range number.
-		}
-		JOptionPane.showMessageDialog(this, "Enter a whole quantity from 1 to " + max + ".");
-		return null;
 	}
 }

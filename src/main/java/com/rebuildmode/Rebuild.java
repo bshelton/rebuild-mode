@@ -15,7 +15,7 @@ final class Rebuild
 	enum Kind
 	{
 		START, CLEAR, TRACK, STARTER, BANK_IMPORT, COLLECTION_LOG_IMPORT, MANUAL_UNLOCK, REVOKE, PENDING, CONFIRM_DROP, DISMISS,
-		GOAL, GRIND, PAUSE, REMOVE_GOAL, ADJUST_GP, LOOT, PICKUP, REMOVE_LOOT,
+		GOAL, GRIND, PAUSE, REMOVE_GOAL, ADJUST_GP, LOOT, PICKUP, PICKUP_VALUE, SUPPLY_COST, REMOVE_LOOT,
 		GE_RESERVE, GE_BASELINE, GE_UPDATE, GE_IGNORE, GE_SELL, GE_BUY, CREDIT_COINS, QUEST_REWARD, DIARY_REWARD,
 		GOAL_SETTINGS, COMPLETE_GOAL, PRIORITIZE, GRIND_LOOT, ACTIVE_TICKS, BOSS_KC, RESET_GRIND_SESSION
 	}
@@ -113,7 +113,20 @@ final class Rebuild
 
 	long availableGp()
 	{
-		return balance - exchange.reserved();
+		return Math.max(0, balance - exchange.reserved());
+	}
+
+	long shortfall()
+	{
+		return Math.max(0, exchange.reserved() - balance);
+	}
+
+	void chargeSupplies(long cost)
+	{
+		if (wallet() && cost > 0)
+		{
+			apply(Event.action(Kind.SUPPLY_COST, 0, -cost, "", "Supplies"));
+		}
 	}
 
 	boolean wallet()
@@ -220,6 +233,7 @@ final class Rebuild
 		{
 			case START:
 			case CLEAR:
+			case PICKUP_VALUE:
 			case PICKUP:
 				savedLots = null;
 				savedPending = null;
@@ -281,6 +295,17 @@ final class Rebuild
 			history.append(e);
 			return;
 		}
+		if (e.kind == Kind.SUPPLY_COST)
+		{
+			require(wallet() && e.amount < 0 && e.id == 0);
+			// Keep the net signed so a trip that starts with supplies still pays
+			// for them. Reserve room to settle all outstanding buy offers.
+			long net = Math.addExact(balance, e.amount);
+			require(net >= exchange.reserved() - Long.MAX_VALUE);
+			balance = net;
+			history.append(e);
+			return;
+		}
 		if (e.kind == Kind.CREDIT_COINS)
 		{
 			LootLot coins = lots.get(e.reference);
@@ -292,7 +317,7 @@ final class Rebuild
 			return;
 		}
 		if (e.kind != Kind.START && e.kind != Kind.CLEAR && e.kind != Kind.ADJUST_GP && e.kind != Kind.TRACK
-			&& e.kind != Kind.LOOT && e.kind != Kind.PICKUP && e.kind != Kind.REMOVE_LOOT && e.kind != Kind.DISMISS)
+			&& e.kind != Kind.LOOT && e.kind != Kind.PICKUP && e.kind != Kind.PICKUP_VALUE && e.kind != Kind.REMOVE_LOOT && e.kind != Kind.DISMISS)
 		{
 			require(catalog.contains(e.id));
 		}
@@ -356,15 +381,29 @@ final class Rebuild
 				require(lot != null && lot.getDrop().id == e.id && !e.note.isBlank());
 				lots.put(e.reference, lot.remove(e.amount));
 				break;
+			case PICKUP_VALUE:
 			case PICKUP:
 			case CONFIRM_DROP:
 			case DISMISS:
 				Event candidate = pending.get(e.reference);
 				require(candidate != null && candidate.id == e.id);
-				if (e.kind == Kind.PICKUP)
+				if (e.kind == Kind.PICKUP || e.kind == Kind.PICKUP_VALUE)
 				{
-					require(e.amount > 0 && e.amount <= candidate.amount && e.raw == candidate.raw);
-					lots.put(e.reference, new LootLot(candidate, e.amount, e.amount));
+					// PICKUP_VALUE stores stack count in raw and the frozen total in amount.
+					// The original item variant stays on the referenced LOOT event.
+					boolean valued = e.kind == Kind.PICKUP_VALUE;
+					long quantity = valued ? e.raw : e.amount;
+					require(quantity > 0 && quantity <= candidate.amount);
+					if (valued)
+					{
+						require(wallet() && candidate.kind == Kind.LOOT && e.amount >= 0 && e.amount % quantity == 0);
+						balance = Math.addExact(balance, e.amount);
+					}
+					else
+					{
+						require(e.raw == candidate.raw);
+					}
+					lots.put(e.reference, new LootLot(candidate, quantity, valued ? 0 : quantity, valued ? e.amount : -1));
 					pending.remove(e.reference);
 					if (catalog.contains(e.id) && !unlocked(e.id) && !quantityOnly.contains(e.reference))
 					{
@@ -400,7 +439,7 @@ final class Rebuild
 			case ADJUST_GP:
 				require(e.amount != 0 && !e.note.isBlank());
 				long next = Math.addExact(balance, e.amount);
-				require(next >= exchange.reserved());
+				require(e.amount > 0 || next >= exchange.reserved());
 				if (transfer(e))
 				{
 					String pot = e.reference.substring(POT.length());
@@ -425,6 +464,27 @@ final class Rebuild
 				break;
 		}
 		history.append(e);
+	}
+
+	void collect(Event drop, long quantity, long price)
+	{
+		if (!wallet())
+		{
+			confirmPickup(drop.reference, quantity);
+			return;
+		}
+		require(quantity > 0 && quantity <= Integer.MAX_VALUE);
+		if (drop.raw == net.runelite.api.gameval.ItemID.COINS)
+		{
+			price = 1;
+		}
+		long value = price > 0 && price <= Long.MAX_VALUE / quantity ? price * quantity : 0;
+		if (value > Long.MAX_VALUE - Math.max(0, balance))
+		{
+			value = 0;
+		}
+		apply(new Event(System.currentTimeMillis(), Kind.PICKUP_VALUE, drop.id, (int) quantity,
+			value, drop.reference, drop.note));
 	}
 
 	void confirmPickup(String reference, long quantity)

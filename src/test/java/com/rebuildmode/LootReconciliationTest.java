@@ -109,8 +109,9 @@ public class LootReconciliationTest
 		held.update(INVENTORY, Map.of(helm, 1L), Map.of(helm, 1L), 4, false, state);
 		assertTrue(state.pending.isEmpty());
 		assertTrue(replay().unlocked(helm));
-		assertEquals(1, replay().lots.values().iterator().next().getRemaining());
-		assertEquals(0, state.balance);
+		assertEquals(1, replay().lots.values().iterator().next().getConfirmed());
+		assertEquals(20000, replay().balance);
+		assertEquals(20000, state.balance);
 	}
 
 	@Test
@@ -187,11 +188,39 @@ public class LootReconciliationTest
 		inventory(4, 19, false);
 		inventory(4, 19, false);
 		assertTrue(state.pending.isEmpty());
-		assertEquals(4, replay().lots.get(ref).getRemaining());
+		assertEquals(4, replay().lots.get(ref).getConfirmed());
 		assertEquals(10, replay().lots.get(ref).getDrop().amount);
 		assertEquals("Dragon", replay().lots.get(ref).getDrop().note);
 		assertFalse(state.unlocked(id));
-		assertEquals(0, state.balance);
+		assertEquals(80, state.balance);
+		assertEquals(80, replay().balance);
+	}
+
+	@Test
+	public void supplyDeficitSurvivesReloadAndLaterLootPaysItDown() throws Exception
+	{
+		state.chargeSupplies(150);
+		assertEquals(150, replay().shortfall());
+		assertEquals(0, replay().availableGp());
+		inventory(1, 0, false);
+		drop(2);
+		held.take(id, 3, true);
+		inventory(4, 10, false);
+		assertEquals(50, replay().availableGp());
+		assertEquals(0, replay().shortfall());
+	}
+
+	@Test
+	public void missingPricesStillUnlockWithoutCreatingGp() throws Exception
+	{
+		int gear = ItemID.RUNE_FULL_HELM;
+		inventory(1, 0, false);
+		session.receive(state, 2, 1002, "Boss", List.of(new LootSession.Stack(gear, gear, 1, 0, true)));
+		held.take(gear, 3, true);
+		held.update(INVENTORY, Map.of(gear, 1L), Map.of(gear, 1L), 4, false, state);
+		assertTrue(replay().unlocked(gear));
+		assertEquals(0, replay().availableGp());
+		assertTrue(held.profit.snapshot().isMissingLoot());
 	}
 
 	@Test
