@@ -47,8 +47,7 @@ final class Possessions
 	}
 
 	private final Map<String, Candidate> observed = new LinkedHashMap<>();
-	private long pickedValue;
-	private boolean unknownPrice;
+	final SessionProfit profit = new SessionProfit();
 	private int equipmentTick = -1;
 	private Map<Integer, Long> previousEquipment;
 	private final Map<Integer, Integer> lastWarning = new HashMap<>();
@@ -80,7 +79,7 @@ final class Possessions
 
 	String pickedEstimate()
 	{
-		return String.format("%,d", pickedValue) + (unknownPrice ? " + unknown" : "");
+		return profit.snapshot().pickedText();
 	}
 
 	void resetInventory()
@@ -208,14 +207,7 @@ final class Possessions
 				state.apply(Rebuild.Event.action(Rebuild.Kind.CREDIT_COINS, drop.id, quantity, drop.reference,
 					"Auto pickup | " + drop.note));
 			}
-			if (price <= 0 || quantity > (Long.MAX_VALUE - pickedValue) / price)
-			{
-				unknownPrice = true;
-			}
-			else
-			{
-				pickedValue += price * quantity;
-			}
+			profit.pickup(price, quantity);
 			delta -= quantity;
 		}
 	}

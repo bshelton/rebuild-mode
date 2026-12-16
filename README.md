@@ -17,6 +17,8 @@ Open **Drop sources** from an item or goal to compare monsters and drop rates. Y
 2. Choose a mode and enter your starting GP. Use `1m` for one million. Pick gear individually or review a gear scan of your bank, inventory, equipment, Collection Log or Achievement Diaries.
 3. Select **Review run → Start run**. Enable RuneLite’s **Loot Tracker**. The **Loot** tab compares estimated drops with matched pickups. Leave unwanted drops behind without reviewing them. Only collected coins and verified sale proceeds automatically fund the PvM wallet.
 
+In PvM rebuild, **Finances → Breakdown** shows estimated session profit from matched pickups minus food, drinks, ammunition and combat runes. This estimate resets on logout and never changes your wallet.
+
 By default, the GE restriction covers gear. You can also enable equip blocking in Rebuild Mode settings.
 
 ## Continue on another computer

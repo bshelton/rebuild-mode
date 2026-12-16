@@ -21,6 +21,7 @@ final class View
 	final List<Exchange.Fill> fills;
 	final String loot;
 	final String picked;
+	final SessionProfit.Snapshot profit;
 	final boolean wallet;
 	final int grind;
 	final List<Grinds.Goal> queue;
@@ -67,7 +68,8 @@ final class View
 		fills = wallet ? List.copyOf(state.exchange.pending.values()) : List.of();
 		gp = String.format("%,d", balance);
 		loot = session.estimate();
-		picked = session.possessions.pickedEstimate();
+		profit = session.possessions.profit.snapshot();
+		picked = profit.pickedText();
 		grind = state.grind;
 		queue = state.grinds.snapshot(state);
 		active = queue.stream().filter(g -> g.getId() == grind).findFirst().orElse(null);

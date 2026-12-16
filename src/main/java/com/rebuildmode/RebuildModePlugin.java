@@ -23,6 +23,8 @@ import net.runelite.api.Player;
 import net.runelite.api.Menu;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
+import net.runelite.api.events.ActorDeath;
+import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.MenuOpened;
 import net.runelite.api.events.ItemContainerChanged;
@@ -130,6 +132,27 @@ public class RebuildModePlugin extends Plugin
 	}
 
 	@Subscribe
+	public void onVarbitChanged(VarbitChanged event)
+	{
+		Session session = active;
+		if (session != null && session.containers != null && session.state.wallet()
+			&& SupplyTracker.pouchChanged(event.getVarbitId()))
+		{
+			session.containers.supplies.changed(false);
+		}
+	}
+
+	@Subscribe
+	public void onActorDeath(ActorDeath event)
+	{
+		Session session = active;
+		if (session != null && session.containers != null && event.getActor() == client.getLocalPlayer())
+		{
+			session.containers.supplies.death();
+		}
+	}
+
+	@Subscribe
 	public void onGameTick(GameTick event)
 	{
 		Session session = active;
@@ -141,6 +164,10 @@ public class RebuildModePlugin extends Plugin
 		{
 			session.load();
 			return;
+		}
+		if (session.state.wallet())
+		{
+			session.dirty |= session.containers.supplies.flush(session.loot.possessions);
 		}
 		if (session.state.wallet() && session.baselineTicks > 0
 			&& --session.baselineTicks == 0)
@@ -314,6 +341,21 @@ public class RebuildModePlugin extends Plugin
 			return;
 		}
 		MenuAction action = event.getMenuAction();
+		if (event.getParam1() == InterfaceID.Inventory.ITEMS
+			&& (action == MenuAction.CC_OP || action == MenuAction.CC_OP_LOW_PRIORITY)
+			&& session.ready() && session.state.wallet())
+		{
+			String option = event.getMenuOption();
+			boolean drink = "Drink".equalsIgnoreCase(option);
+			if (drink || "Eat".equalsIgnoreCase(option))
+			{
+				session.containers.supplies.consume(session.loot.possessions.profit, ItemMenu.rawId(event.getMenuEntry()), drink);
+			}
+			else if ("Drop".equalsIgnoreCase(option))
+			{
+				session.containers.supplies.dropping();
+			}
+		}
 		if (event.getParam1() == InterfaceID.GeOffers.DETAILS_COLLECT
 			&& (action == MenuAction.CC_OP || action == MenuAction.CC_OP_LOW_PRIORITY)
 			&& session.ready() && session.baselineTicks == 0)

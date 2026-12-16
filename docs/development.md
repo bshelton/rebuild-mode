@@ -135,12 +135,14 @@ The deciding installation archives the alternatives using Filepath, saves the wi
 
 For a manual check, use the same updated version on both computers. Confirm that a normal handoff preserves the wallet, pots, gear and goal progress. On a test character with divergent copies, cancel Compare saves, reopen it, select a branch, close RuneLite normally and check the second computer. Verify that the selected balance appears once, the rejected history is backed up and subsequent progress returns to the first computer.
 
-## Profit Tracker feasibility
+## Session profit in PvM rebuild
 
 The [Plugin Hub version of Profit Tracker](https://github.com/mrhappyasthma/runelite-profit-tracker/tree/0fcc15d9bb6319f64be106729a76c6c2397786a6) compares item quantities across inventory, equipment, bank, rune pouch and GE offers. Its [usage notes](https://github.com/mrhappyasthma/runelite-profit-tracker#readme) describe gaps around bank baselines, charges and storage. The source uses BSD-2-Clause. Retain its notice and disclaimer if adapting code. No third-party code or runtime dependency was added.
 
-A useful first step would be a session estimate on Finances. Reuse ContainerTracker and Possessions, aggregate changed containers once per tick, and take a fresh baseline on login. Use RuneLite item prices already available locally. Transfers between containers should cancel. Suppress uncertain differences during banking, trading, death, storage and GE collection until all relevant containers are known. Mark unknown prices and incomplete coverage. Keep these transient measurements out of the synced journal.
+SessionProfit receives the observed pickup quantities from Possessions. SupplyTracker combines canonical inventory and equipped quantities with rune pouch varbits once after a change. No bank scan, overlay calculation, new HTTP requests or journal entries are needed. The Finances tab updates the summary independently of the transaction ledger.
+
+Eat and Drink clicks expire after four ticks and require a matching quantity decrease. A potion dose uses the four-dose variant price when identifiable, otherwise its current price divided by the remaining doses. While targeting an NPC, the estimate considers losses of up to two equipped missiles and twenty of each rune per tick. These conservative limits are heuristics. Transfers, death recovery and drop actions suppress estimates while updating the baseline. A simultaneous pickup and consumption of the same item can mask the loss.
 
 For example, 2m in drops, 1m picked up and 150k in consumed supplies gives an estimated 850k session profit. A verified 970k payout for those items credits the PvM wallet once. Neither the pickup valuation nor the profit estimate adds more GP. A sale of pre-run items can generate the same coin movement, so retain Exchange’s lot and payout checks. Keep savings transfers neutral and Drop only free of wallet accounting.
 
-Before enabling estimates, test banking and noting, equipment swaps, rune pouch changes, partial GE fills, mixed bank stock, alchemy, death recovery, charges and reconnects. Avoid repricing unchanged items every tick. Never use a session estimate to authorize a purchase.
+In-game checks still needed. Compare the displayed costs with one food, one potion dose, a ranged kill and a spell cast from a pouch. Bank and re-equip the remaining supplies. Confirm that a sale changes only the wallet, then log out and back in to check that session profit resets. Charges and the realized proceeds from alchemy are outside the estimate.

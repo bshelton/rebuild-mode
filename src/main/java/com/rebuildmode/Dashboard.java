@@ -84,6 +84,7 @@ final class Dashboard
 	}, this::showDrops);
 	private final JTextArea history = area();
 	private final JLabel account = new JLabel();
+	private final ProfitPanel profit = new ProfitPanel();
 	private final JButton withdraw = button("Withdraw", () -> transfer(true));
 	private final FinanceReview transactions = new FinanceReview();
 	private final JTextArea ledger = area();
@@ -186,7 +187,10 @@ final class Dashboard
 		finances.add(moneyFilter);
 		moneyFilter.addActionListener(e -> refreshJournal(true));
 		JPanel financeHeader = new JPanel(new BorderLayout(0, 8));
-		financeHeader.add(account, BorderLayout.NORTH);
+		JPanel balances = new JPanel(new BorderLayout(0, 7));
+		balances.add(account, BorderLayout.NORTH);
+		balances.add(profit, BorderLayout.CENTER);
+		financeHeader.add(balances, BorderLayout.NORTH);
 		financeHeader.add(finances, BorderLayout.CENTER);
 		financeHeader.add(transactions, BorderLayout.SOUTH);
 		tabs.addTab("Finances", page(financeHeader, new JScrollPane(ledger)));
@@ -370,6 +374,7 @@ final class Dashboard
 			drops.release();
 			history.setText("");
 			account.setText("");
+			profit.updateProfit(null);
 			cards.removeAll();
 			resetFilters();
 			findHistory.setText("");
@@ -439,6 +444,10 @@ final class Dashboard
 			return;
 		}
 		int selected = tabs.getSelectedIndex();
+		if (selected == 2 && view != null && view.wallet)
+		{
+			profit.updateProfit(view.profit);
+		}
 		if (view == null || selected < 0 || !stale[selected])
 		{
 			return;

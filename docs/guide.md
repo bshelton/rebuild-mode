@@ -78,6 +78,16 @@ The initial [reward mapping](../src/main/java/com/rebuildmode/QuestReward.java) 
 
 Use **Add income** or **Log expense** once per activity for amounts the plugin missed, including skilling, alchemy or supplies. Enter a positive amount such as 250k and optionally add a source. Include only GP that has not already been counted. The wallet does not follow your bank balance.
 
+### How profitable was the trip?
+
+Enable RuneLite’s **Loot Tracker** and Rebuild Mode’s **Auto-confirm pickups**. Open **Finances → Breakdown** to see the supplies counted since login. The estimate resets on logout, plugin restart or a new run. It’s available in PvM rebuild only.
+
+If a Slayer task drops 2m, you collect 1m and use 150k of supplies, estimated profit is **850k**. Selling those items later adds the verified proceeds to your wallet once. Your estimate stays at 850k. Savings transfers and manual wallet adjustments also leave it unchanged.
+
+- **Food and drinks** count when an Eat or Drink action matches an item decrease. Potions use one dose at a time. Multi-bite foods and unusual item variants can be inaccurate.
+- **Ammunition and runes** count small stack decreases while targeting an NPC. Rune pouch quantities are included. Charged weapons, stored ammunition, indirect damage and spells without an NPC target can be missed.
+- **Partial** means some items had missing prices or values that could not be counted. Skipped pickups, banked rewards and unobserved supplies can also affect the estimate.
+
 ### Transaction review
 
 **Finances** can filter the ledger by credits, debits, manual entries and GE transactions. The review queue shows the slot, direction, new quantity and reported GP for each pending fill. Select a fill and choose **Review** or **Dismiss**. Dismissal leaves the ledger alone. Manual corrections require a reason and remain separate in History.

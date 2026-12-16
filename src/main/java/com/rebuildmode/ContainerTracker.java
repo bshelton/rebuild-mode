@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import net.runelite.api.Client;
+import net.runelite.api.EquipmentInventorySlot;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.gameval.InterfaceID;
@@ -15,6 +16,7 @@ import net.runelite.client.game.ItemManager;
 // Per-run client-thread cache. Rendering uses only an immutable copy of gear IDs.
 final class ContainerTracker
 {
+	final SupplyTracker supplies;
 	private final Client client;
 	private final ItemManager items;
 	private final GearOverlay overlay;
@@ -25,6 +27,7 @@ final class ContainerTracker
 	ContainerTracker(Client client, ItemManager items, GearOverlay overlay)
 	{
 		this.client = client;
+		supplies = new SupplyTracker(client, items);
 		this.items = items;
 		this.overlay = overlay;
 		overlay.setGear(Map.of());
@@ -44,6 +47,7 @@ final class ContainerTracker
 	void baseline(Possessions possessions, Rebuild state)
 	{
 		possessions.resetInventory();
+		supplies.changed(true);
 		update(InventoryID.INV, client.getItemContainer(InventoryID.INV), possessions, state);
 		update(InventoryID.WORN, client.getItemContainer(InventoryID.WORN), possessions, state);
 		if (bankOpen())
@@ -98,6 +102,14 @@ final class ContainerTracker
 		}
 		boolean transfer = bankOpen() || visible(InterfaceID.GeOffers.UNIVERSE) || visible(InterfaceID.GeCollect.UNIVERSE)
 			|| visible(InterfaceID.Trademain.UNIVERSE) || visible(InterfaceID.Tradeconfirm.UNIVERSE);
+		if (state.wallet())
+		{
+			if (containerId == InventoryID.WORN)
+			{
+				supplies.worn(container.getItem(EquipmentInventorySlot.AMMO.getSlotIdx()));
+			}
+			supplies.changed(transfer || containerId == InventoryID.BANK);
+		}
 		return possessions.update(location, counts, rawCounts, client.getTickCount(), transfer, state);
 	}
 
