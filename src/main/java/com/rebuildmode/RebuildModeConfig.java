@@ -23,7 +23,7 @@ public interface RebuildModeConfig extends Config
 	}
 
 	@ConfigItem(keyName = "autoPickups", name = "Auto-confirm pickups",
-		description = "Credit NPC pickups and Barrows or Moons chest rewards when matched to inventory gains.")
+		description = "Credit matched pickups, Thieving, clues, chest rewards and raid claims, including loot sent to the bank.")
 	default boolean autoPickups()
 	{
 		return true;

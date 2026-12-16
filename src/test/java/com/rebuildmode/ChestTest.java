@@ -30,7 +30,7 @@ public class ChestTest
 		{
 			rewards.add(new LootSession.Stack(id, id, 1, 100, false));
 		}
-		return loot.receive(state, tick, tick * 600L, chest.event, rewards, chest, true);
+		return loot.receive(state, tick, tick * 600L, chest.event, rewards, RewardSource.DIRECT, true);
 	}
 
 	private void inventory(int tick, Map<Integer, Long> contents, boolean transfer)
@@ -129,7 +129,7 @@ public class ChestTest
 		Chest.MOONS.start(state, 1);
 		inventory(1, Map.of(), false);
 		loot.receive(state, 2, 1200, Chest.MOONS.event,
-			List.of(new LootSession.Stack(COINS, COINS, 100, 1, false)), Chest.MOONS, false);
+			List.of(new LootSession.Stack(COINS, COINS, 100, 1, false)), RewardSource.DIRECT, false);
 		inventory(2, Map.of(COINS, 100L), false);
 		assertEquals(0, state.balance);
 		assertEquals(1, state.grinds.snapshot(state).get(0).getTotal().getKills());

@@ -320,4 +320,55 @@ public class LootReconciliationTest
 			// No mutation expected.
 		}
 	}
+
+	@Test
+	public void directDrakeBonesCountOnlyTheSackIncreaseOnce() throws Exception
+	{
+		int bones = ItemID.DRAKE_BONES;
+		inventory(1, 0, false);
+		session.receive(state, 2, 1002, "Drake", List.of(new LootSession.Stack(bones, bones, 1, 4000, false)));
+		assertFalse(held.sackChanged(raw -> 7, 2, false, state));
+		held.take(bones, bones, 3, true, 7);
+		assertFalse(held.sackChanged(raw -> 7, 3, false, state));
+		assertTrue(held.sackChanged(raw -> raw == bones ? 8 : 0, 4, false, state));
+		assertEquals(4000, held.profit.snapshot().net());
+		assertEquals(4000, state.availableGp());
+		assertFalse(held.sackChanged(raw -> 8, 4, false, state));
+		assertFalse(held.sackChanged(raw -> 0, 5, false, state));
+		held.update(INVENTORY, Map.of(bones, 8L), Map.of(bones, 8L), 5, false, state);
+		assertEquals(4000, replay().balance);
+		assertEquals(1, state.lots.size());
+	}
+
+	@Test
+	public void sackRejectsTransfersExpiredClicksAndUnmatchedBones()
+	{
+		held.take(id, 1, true);
+		held.sackChanged(raw -> 1, 2, false, state);
+		drop(3);
+		held.take(id, 4, true);
+		held.sackChanged(raw -> 1, 5, true, state);
+		held.sackChanged(raw -> 1, 6, false, state);
+		held.take(id, 7, true);
+		held.sackChanged(raw -> 1, 16, false, state);
+		held.take(id, 17, false);
+		held.sackChanged(raw -> 1, 18, false, state);
+		assertEquals(0, held.profit.snapshot().net());
+		assertEquals(0, state.balance);
+		assertTrue(state.lots.isEmpty());
+	}
+
+	@Test
+	public void fullSackFallsBackToBackpackAndMovingBonesDoesNotPayAgain()
+	{
+		inventory(1, 0, false);
+		drop(2);
+		drop(3);
+		held.take(id, id, 4, true, 28);
+		held.sackChanged(raw -> 28, 5, false, state);
+		inventory(5, 1, false);
+		held.sackChanged(raw -> 29, 6, false, state);
+		assertEquals(20, state.balance);
+		assertEquals(20, held.profit.snapshot().net());
+	}
 }

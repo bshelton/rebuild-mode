@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntUnaryOperator;
 import lombok.Value;
 
 // Session-only evidence. Inventory changes alone never establish a pickup.
@@ -46,6 +47,8 @@ final class Possessions
 	}
 
 	private final Map<String, Candidate> observed = new LinkedHashMap<>();
+	final CoinPouches pouches = new CoinPouches();
+	private int payout;
 	final SessionProfit profit = new SessionProfit();
 	private int equipmentTick = -1;
 	private Map<Integer, Long> previousEquipment;
@@ -57,6 +60,7 @@ final class Possessions
 		int canonical;
 		int tick;
 		boolean auto;
+		int sackCount;
 	}
 
 	private final Map<Integer, Take> takes = new LinkedHashMap<>();
@@ -116,8 +120,17 @@ final class Possessions
 		return profit.snapshot().pickedText();
 	}
 
+	int claimCoins()
+	{
+		int coins = payout;
+		payout = 0;
+		return coins;
+	}
+
 	void resetInventory()
 	{
+		pouches.reset();
+		payout = 0;
 		rawInventory = null;
 		beforeGain = null;
 		chestDrops.clear();
@@ -126,13 +139,60 @@ final class Possessions
 
 	void take(int raw, int tick, boolean autoConfirm)
 	{
-		take(raw, raw, tick, autoConfirm);
+		take(raw, raw, tick, autoConfirm, 0);
 	}
 
-	void take(int raw, int canonical, int tick, boolean autoConfirm)
+	void take(int raw, int canonical, int tick, boolean autoConfirm, int sackCount)
 	{
 		takes.values().removeIf(take -> tick - take.tick > 8);
-		takes.put(raw, new Take(canonical, tick, autoConfirm));
+		takes.put(raw, new Take(canonical, tick, autoConfirm, sackCount));
+	}
+
+	// The sack can receive bones without any backpack change. Consume the same
+	// Take evidence as the backpack so only one destination can credit it.
+	boolean sackChanged(IntUnaryOperator count, int tick, boolean transfer, Rebuild state)
+	{
+		if (transfer)
+		{
+			takes.clear();
+			return false;
+		}
+		return matchTakes(state, tick, count, null);
+	}
+
+	private boolean matchTakes(Rebuild state, int tick, IntUnaryOperator sack, Map<Integer, Long> backpack)
+	{
+		boolean changed = false;
+		Iterator<Map.Entry<Integer, Take>> clicks = takes.entrySet().iterator();
+		while (clicks.hasNext())
+		{
+			Map.Entry<Integer, Take> click = clicks.next();
+			int raw = click.getKey();
+			Take take = click.getValue();
+			if (tick < take.tick || tick - take.tick > 8)
+			{
+				clicks.remove();
+				continue;
+			}
+			long delta = sack != null ? sack.applyAsInt(raw) - take.sackCount
+				: backpack.getOrDefault(raw, 0L) - rawInventory.getOrDefault(raw, 0L);
+			if (delta > 0)
+			{
+				matchPickup(state, tick, delta, raw, take);
+				if (backpack != null)
+				{
+					// A ground pickup cannot also be a direct chest deposit.
+					rawInventory.put(raw, backpack.get(raw));
+				}
+				clicks.remove();
+				changed = true;
+			}
+			else if (sack != null && delta < 0)
+			{
+				clicks.remove();
+			}
+		}
+		return changed;
 	}
 
 	boolean update(Location location, Map<Integer, Long> counts, Map<Integer, Long> raw, int tick,
@@ -178,26 +238,11 @@ final class Possessions
 						}
 					}
 				}
-				Iterator<Map.Entry<Integer, Take>> clicks = takes.entrySet().iterator();
-				while (clicks.hasNext())
+				changed |= matchTakes(state, tick, null, raw);
+				payout = pouches.payout(rawInventory, raw, tick, transfer);
+				if (payout > 0)
 				{
-					Map.Entry<Integer, Take> click = clicks.next();
-					int takeId = click.getKey();
-					Take take = click.getValue();
-					if (tick < take.tick || tick - take.tick > 8)
-					{
-						clicks.remove();
-						continue;
-					}
-					long delta = raw.getOrDefault(takeId, 0L) - rawInventory.getOrDefault(takeId, 0L);
-					if (delta > 0)
-					{
-						matchPickup(state, tick, delta, takeId, take);
-						// A ground pickup cannot also be a direct chest deposit.
-						rawInventory.put(takeId, raw.get(takeId));
-						clicks.remove();
-						changed = true;
-					}
+					rawInventory.put(net.runelite.api.gameval.ItemID.COINS, raw.get(net.runelite.api.gameval.ItemID.COINS));
 				}
 				if (!transfer && rawInventory != null)
 				{

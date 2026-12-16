@@ -4,12 +4,20 @@ Start a gear rebuild on your existing account without clearing your bank. Choose
 
 ## Choose your rules
 
-- **PvM rebuild** uses a virtual GP wallet. Matched NPC pickups add their estimated value, supplies reduce it, and funded GE buys unlock gear.
+- **PvM rebuild** uses a virtual GP wallet. Matched pickups and claimed rewards add their estimated value, supplies reduce it, and funded GE buys unlock gear.
 - **Drop only** uses Bronzeman-style unlocks for gear and supplies. Obtain an item once, then buy more on the GE. Selling it keeps the unlock. This mode has no wallet.
 
 Both modes let you set goals, track your current grind on the overlay and manually correct unlocks.
 
 Open **Drop sources** from an item or goal to compare monsters and drop rates. You can also search by item name or ID. [Drop data and credits](https://github.com/bshelton/rebuild-mode/blob/main/docs/drop-sources.md).
+
+## What counts toward profit?
+
+Enable RuneLite’s **Loot Tracker** and Rebuild Mode’s **Auto-confirm pickups**. The plugin matches game events locally.
+
+- **NPC loot** counts when you take it and the quantity increases in your backpack or heavy bone sack. Emptying the sack does not pay again.
+- **Thieving and clues** count on matching inventory gains for supported chests, pickpockets and all six clue tiers. Examples include stone, Rogues’, Dorgesh-Kaan and H.A.M. chests. Open coin pouches in the same session to count their payout. If you open old and new pouches together, only the share earned this session counts.
+- **Chambers of Xeric, Theatre of Blood and Tombs of Amascut** count when you take rewards or send them straight to your bank. The plugin matches the collection action to quantities removed from the raid chest within eight ticks. Opening a preview, discarding a reward or withdrawing it later from your bank earns no credit. If RuneLite misses the preview or the chest update, the plugin cannot verify that claim.
 
 ## Chest grinds
 

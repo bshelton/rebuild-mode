@@ -44,6 +44,12 @@ final class ContainerTracker
 		return widget != null && !widget.isHidden();
 	}
 
+	int sackCount(int raw)
+	{
+		ItemContainer sack = client.getItemContainer(InventoryID.BONESACK_INV);
+		return sack == null ? 0 : sack.count(raw);
+	}
+
 	void baseline(Possessions possessions, Rebuild state)
 	{
 		possessions.resetInventory();
@@ -56,6 +62,12 @@ final class ContainerTracker
 		}
 	}
 
+	private boolean transferOpen()
+	{
+		return bankOpen() || visible(InterfaceID.GeOffers.UNIVERSE) || visible(InterfaceID.GeCollect.UNIVERSE)
+			|| visible(InterfaceID.Trademain.UNIVERSE) || visible(InterfaceID.Tradeconfirm.UNIVERSE);
+	}
+
 	boolean update(int containerId, ItemContainer container, Possessions possessions, Rebuild state)
 	{
 		if (container == null)
@@ -65,6 +77,8 @@ final class ContainerTracker
 		Possessions.Location location;
 		switch (containerId)
 		{
+			case InventoryID.BONESACK_INV:
+				return possessions.sackChanged(container::count, client.getTickCount(), transferOpen(), state);
 			case InventoryID.INV: location = Possessions.Location.INVENTORY; break;
 			case InventoryID.WORN: location = Possessions.Location.EQUIPMENT; break;
 			case InventoryID.BANK: location = Possessions.Location.BANK; break;
@@ -100,8 +114,7 @@ final class ContainerTracker
 			wornGear = new HashSet<>(counts.keySet());
 			wornGear.removeIf(id -> !gear.containsKey(id));
 		}
-		boolean transfer = bankOpen() || visible(InterfaceID.GeOffers.UNIVERSE) || visible(InterfaceID.GeCollect.UNIVERSE)
-			|| visible(InterfaceID.Trademain.UNIVERSE) || visible(InterfaceID.Tradeconfirm.UNIVERSE);
+		boolean transfer = transferOpen();
 		if (state.wallet())
 		{
 			if (containerId == InventoryID.WORN)

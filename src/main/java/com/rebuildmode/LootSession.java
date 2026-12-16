@@ -22,6 +22,7 @@ final class LootSession
 	}
 
 	final Map<Integer, GearFilter> equipment = new HashMap<>();
+	RaidRewards raid;
 	final Possessions possessions = new Possessions();
 	private final Set<String> recent = new HashSet<>();
 	private int tick = -1;
@@ -37,13 +38,14 @@ final class LootSession
 
 	boolean receive(Rebuild state, int tick, long time, String source, List<Stack> stacks)
 	{
-		return receive(state, tick, time, source, stacks, null, false);
+		return receive(state, tick, time, source, stacks, RewardSource.NPC, false);
 	}
 
-	boolean receive(Rebuild state, int tick, long time, String source, List<Stack> stacks, Chest chest, boolean autoPickups)
+	boolean receive(Rebuild state, int tick, long time, String source, List<Stack> stacks, RewardSource type, boolean autoPickups)
 	{
-		boolean reward = chest != null;
-		if (reward && (!chest.event.equals(source) || (lastChest == chest && tick >= lastChestTick && tick - lastChestTick <= 8)))
+		Chest chest = type == RewardSource.DIRECT ? Chest.source(source) : null;
+		boolean reward = type != RewardSource.NPC;
+		if (chest != null && lastChest == chest && tick >= lastChestTick && tick - lastChestTick <= 8)
 		{
 			return false;
 		}
@@ -63,6 +65,10 @@ final class LootSession
 			recent.clear();
 		}
 		sorted.sort(Comparator.comparingInt(Stack::getRaw).thenComparingInt(Stack::getQuantity));
+		if (type == RewardSource.PICKPOCKET)
+		{
+			source = "Pickpocket " + source;
+		}
 		String activity = Grinds.normalize(source);
 		if (activity.isEmpty())
 		{
@@ -80,7 +86,15 @@ final class LootSession
 		{
 			return false;
 		}
-		if (reward)
+		if (type == RewardSource.PICKPOCKET && state.wallet())
+		{
+			sorted.removeIf(stack -> possessions.pouches.record(stack.raw, stack.quantity, autoPickups));
+			if (sorted.isEmpty())
+			{
+				return false;
+			}
+		}
+		if (chest != null)
 		{
 			lastChest = chest;
 			lastChestTick = tick;
@@ -92,7 +106,7 @@ final class LootSession
 		for (Stack stack : sorted)
 		{
 			String ref = prefix + index++;
-			if ((stack.gear || (reward && chest.rewards.contains(stack.id))) && !state.catalog.contains(stack.id))
+			if ((stack.gear || (chest != null && chest.rewards.contains(stack.id))) && !state.catalog.contains(stack.id))
 			{
 				state.apply(new Rebuild.Event(time, Rebuild.Kind.TRACK, stack.id, stack.raw, 0, ref, reward ? source : "NPC drop"));
 			}
@@ -103,14 +117,22 @@ final class LootSession
 				continue;
 			}
 			long price = stack.raw == net.runelite.api.gameval.ItemID.COINS ? 1 : stack.price;
-			possessions.candidate(drop, tick, price);
-			if (reward)
+			if (type != RewardSource.CLAIMED)
 			{
-				if (state.grind == chest.key && winner == 0 && state.grinds.wanted(chest.key, stack.id))
+				possessions.candidate(drop, tick, price);
+			}
+			if (chest != null && state.grind == chest.key && winner == 0 && state.grinds.wanted(chest.key, stack.id))
+			{
+				winner = stack.id;
+			}
+			if (reward && (autoPickups || state.dropOnly()))
+			{
+				if (type == RewardSource.CLAIMED)
 				{
-					winner = stack.id;
+					state.collect(drop, stack.quantity, price);
+					possessions.profit.pickup(price, stack.quantity);
 				}
-				if (autoPickups || state.dropOnly())
+				else
 				{
 					possessions.chestReward(state, drop, tick, price);
 				}
@@ -131,7 +153,7 @@ final class LootSession
 				}
 			}
 		}
-		if (state.grind > 0 || (reward && state.grind == chest.key))
+		if (state.grind > 0 || (chest != null && state.grind == chest.key))
 		{
 			state.apply(new Rebuild.Event(time, Rebuild.Kind.GRIND_LOOT, state.grind, missing, value,
 				(reward ? "chest/" : Grinds.NPC_LOOT_PREFIX) + prefix, activity));

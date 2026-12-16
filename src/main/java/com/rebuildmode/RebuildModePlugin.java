@@ -109,6 +109,11 @@ public class RebuildModePlugin extends Plugin
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
+		Session session = active;
+		if (session != null && session.loot != null && event.getGameState() != GameState.LOGGED_IN)
+		{
+			session.loot.raid = null;
+		}
 		if (event.getGameState() != GameState.LOADING)
 		{
 			reload();
@@ -219,8 +224,26 @@ public class RebuildModePlugin extends Plugin
 		if (session != null && session.ready() && session.state.run > 0)
 		{
 			int before = session.state.history.size();
+			RaidRewards raid = session.loot.raid;
+			if (raid != null && raid.watching(event.getContainerId()))
+			{
+				session.flushTicks();
+				if (raid.changed(session.loot, session.state, client.getTickCount(), System.currentTimeMillis(),
+					event.getItemContainer()::count, config.autoPickups()))
+				{
+					session.publish(true);
+				}
+				return;
+			}
 			session.dirty |= session.containers.update(event.getContainerId(), event.getItemContainer(),
 				session.loot.possessions, session.state);
+			int coins = session.loot.possessions.claimCoins();
+			if (coins > 0 && config.autoPickups())
+			{
+				session.loot.receive(session.state, client.getTickCount(), System.currentTimeMillis(),
+					"Pickpocket coin pouches", List.of(new LootSession.Stack(ItemID.COINS, ItemID.COINS, coins, 1, false)),
+					RewardSource.CLAIMED, true);
+			}
 			if (session.state.history.size() != before)
 			{
 				session.publish(true);
@@ -315,11 +338,20 @@ public class RebuildModePlugin extends Plugin
 			return;
 		}
 		MenuAction action = event.getMenuAction();
+		if (session.loot != null && session.loot.raid != null)
+		{
+			session.loot.raid.click(event.getParam1(), event.getMenuOption(),
+				event.getMenuEntry().getItemId(), client.getTickCount());
+		}
 		if (event.getParam1() == InterfaceID.Inventory.ITEMS
 			&& (action == MenuAction.CC_OP || action == MenuAction.CC_OP_LOW_PRIORITY)
 			&& session.ready() && session.state.wallet())
 		{
 			String option = event.getMenuOption();
+			if ("Open-all".equalsIgnoreCase(option) || "Open".equalsIgnoreCase(option))
+			{
+				session.loot.possessions.pouches.open(ItemMenu.rawId(event.getMenuEntry()), client.getTickCount());
+			}
 			boolean drink = "Drink".equalsIgnoreCase(option);
 			if (drink || "Eat".equalsIgnoreCase(option))
 			{
@@ -337,7 +369,8 @@ public class RebuildModePlugin extends Plugin
 			if (session.ready() && session.state.run > 0)
 			{
 				int raw = event.getId();
-				session.loot.possessions.take(raw, items.canonicalize(raw), client.getTickCount(), config.autoPickups());
+				session.loot.possessions.take(raw, items.canonicalize(raw), client.getTickCount(), config.autoPickups(),
+					session.containers.sackCount(raw));
 			}
 			return;
 		}
@@ -410,8 +443,13 @@ public class RebuildModePlugin extends Plugin
 	public void onLootReceived(LootReceived event)
 	{
 		Session session = active;
-		Chest chest = event.getType() == LootRecordType.EVENT ? Chest.source(event.getName()) : null;
-		if ((chest == null && event.getType() != LootRecordType.NPC) || session == null || !session.ready() || session.state.run == 0)
+		if (session == null || !session.ready() || session.state.run == 0)
+		{
+			return;
+		}
+		RewardSource type = RewardSource.from(event.getType(), event.getName());
+		RaidRewards.Raid raid = event.getType() == LootRecordType.EVENT ? RaidRewards.Raid.source(event.getName()) : null;
+		if (type == null && raid == null)
 		{
 			return;
 		}
@@ -426,13 +464,23 @@ public class RebuildModePlugin extends Plugin
 					Gear.matches(items, id)));
 			}
 		}
+		if (raid != null)
+		{
+			if (session.loot.raid == null)
+			{
+				session.loot.raid = new RaidRewards();
+			}
+			session.loot.raid.preview(raid, stacks);
+			return;
+		}
 		int before = session.state.history.size();
-		if (chest != null)
+		if (type == RewardSource.DIRECT || (type == RewardSource.PICKPOCKET && !session.state.goals.isEmpty()
+			&& stacks.stream().anyMatch(stack -> session.state.goals.contains(stack.getId()))))
 		{
 			session.flushTicks();
 		}
-		if (session.loot.receive(session.state, client.getTickCount(), System.currentTimeMillis(), event.getName(), stacks, chest,
-			chest != null && config.autoPickups()))
+		if (session.loot.receive(session.state, client.getTickCount(), System.currentTimeMillis(), event.getName(), stacks, type,
+			type != RewardSource.NPC && config.autoPickups()))
 		{
 			session.publish(before != session.state.history.size());
 		}
