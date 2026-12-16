@@ -126,3 +126,21 @@ The GE adapter reads GE_SELECTEDSLOT (one-based), GE_NEWOFFER_QUANTITY and GE_NE
 3. Review the [Hub rules](https://github.com/runelite/plugin-hub#reviewing). Disclose both client-side click guards, the local menu callbacks, the quest status query, Collection Log observation and local profile storage. No new menu action sends a request to the game server.
 4. Follow the [submission instructions](https://github.com/runelite/plugin-hub#submitting-a-plugin). The only change in the Hub fork should be `plugins/rebuild-mode` with the HTTPS repository URL ending in `.git` and the full reviewed commit SHA. Refresh the SHA after each plugin change.
 5. Verify upstream CI and address reviewer feedback before advertising Hub availability. The local build does not establish RuneLite approval.
+
+## Resolving divergent histories
+
+The profile I/O queue replays every distinct slot before offering a choice. Compatible histories still use the longest prefix. A genuine fork leaves the session unloaded, including on a new computer. This prevents idle ticks, GE observations and other events from extending an unwanted branch while the player decides.
+
+The deciding installation archives the alternatives using Filepath, saves the winner, then publishes its own slot and a character-specific `saveChoice1` value via ConfigManager. The value records the selected event count, a SHA-256 fingerprint of its canonical JSON and fingerprints of the exact rejected copies. A second installation can recognize a continuation of the selected history. A new event on a rejected branch requires review again. No other device’s slot is rewritten. Upload timing remains under RuneLite’s control.
+
+For a manual check, use the same updated version on both computers. Confirm that a normal handoff preserves the wallet, pots, gear and goal progress. On a test character with divergent copies, cancel Compare saves, reopen it, select a branch, close RuneLite normally and check the second computer. Verify that the selected balance appears once, the rejected history is backed up and subsequent progress returns to the first computer.
+
+## Profit Tracker feasibility
+
+The [Plugin Hub version of Profit Tracker](https://github.com/mrhappyasthma/runelite-profit-tracker/tree/0fcc15d9bb6319f64be106729a76c6c2397786a6) compares item quantities across inventory, equipment, bank, rune pouch and GE offers. Its [usage notes](https://github.com/mrhappyasthma/runelite-profit-tracker#readme) describe gaps around bank baselines, charges and storage. The source uses BSD-2-Clause. Retain its notice and disclaimer if adapting code. No third-party code or runtime dependency was added.
+
+A useful first step would be a session estimate on Finances. Reuse ContainerTracker and Possessions, aggregate changed containers once per tick, and take a fresh baseline on login. Use RuneLite item prices already available locally. Transfers between containers should cancel. Suppress uncertain differences during banking, trading, death, storage and GE collection until all relevant containers are known. Mark unknown prices and incomplete coverage. Keep these transient measurements out of the synced journal.
+
+For example, 2m in drops, 1m picked up and 150k in consumed supplies gives an estimated 850k session profit. A verified 970k payout for those items credits the PvM wallet once. Neither the pickup valuation nor the profit estimate adds more GP. A sale of pre-run items can generate the same coin movement, so retain Exchange’s lot and payout checks. Keep savings transfers neutral and Drop only free of wallet accounting.
+
+Before enabling estimates, test banking and noting, equipment swaps, rune pouch changes, partial GE fills, mixed bank stock, alchemy, death recovery, charges and reconnects. Avoid repricing unchanged items every tick. Never use a session estimate to authorize a purchase.

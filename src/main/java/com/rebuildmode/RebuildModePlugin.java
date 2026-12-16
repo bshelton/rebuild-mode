@@ -106,6 +106,7 @@ public class RebuildModePlugin extends Plugin
 		overlays.remove(session.gearOverlay);
 		overlays.remove(session.unlocks);
 		session.dashboard.dispose();
+		SwingUtilities.invokeLater(() -> session.panel.syncWarning(null));
 	}
 
 	@Subscribe
@@ -537,6 +538,13 @@ public class RebuildModePlugin extends Plugin
 					var dir = getPluginDirectory();
 					Rebuild local = ProfileStore.load(dir, key);
 					Rebuild loaded = channel.load(dir, local);
+					if (channel.conflict != null)
+					{
+						List<String> copies = channel.conflict.summaries();
+						List<Integer> grinds = channel.conflict.choices.stream().map(c -> c.grind).collect(Collectors.toList());
+						clientThread.invokeLater(() -> compare(token, key, channel, copies, grinds));
+						return null;
+					}
 					channel.publish(dir, loaded.history);
 					showSyncWarning(token, channel.warning);
 					if (loaded.history.isEmpty() && channel.warning != null)
@@ -544,18 +552,7 @@ public class RebuildModePlugin extends Plugin
 						fail(token, "Sync paused");
 						return null;
 					}
-					clientThread.invokeLater(() ->
-					{
-						if (active == this && token == generation && key.equals(configs.getRSProfileKey()))
-						{
-							state = loaded;
-							resetSession();
-							if (ready())
-							{
-								publish(false);
-							}
-						}
-					});
+					activate(token, key, loaded);
 				}
 				catch (IOException | RuntimeException ex)
 				{
@@ -563,6 +560,89 @@ public class RebuildModePlugin extends Plugin
 				}
 				return null;
 			}, executor);
+		}
+
+		void compare(int token, String key, ProfileSync channel, List<String> copies, List<Integer> grinds)
+		{
+			if (active != this || generation != token || channel != sync || !key.equals(configs.getRSProfileKey()))
+			{
+				return;
+			}
+			for (int i = 0; i < grinds.size(); i++)
+			{
+				int id = grinds.get(i);
+				if (id > 0 && id < client.getItemCount())
+				{
+					String name = items.getItemComposition(id).getMembersName();
+					copies.set(i, copies.get(i).replace("Grind #" + id, name));
+				}
+			}
+			SwingUtilities.invokeLater(() ->
+			{
+				if (active == this && generation == token)
+				{
+					displayConflict(token, key, channel, copies);
+				}
+			});
+		}
+
+		private void displayConflict(int token, String key, ProfileSync channel, List<String> copies)
+		{
+			panel.update(null, "Different saves found");
+			dashboard.receive(null, "Compare saves in the Rebuild Mode sidebar");
+			panel.compare(copies, index -> clientThread.invokeLater(() -> resolve(token, key, channel, index)));
+		}
+
+		void resolve(int token, String key, ProfileSync channel, int index)
+		{
+			if (active != this || generation != token || channel != sync || !key.equals(configs.getRSProfileKey()))
+			{
+				return;
+			}
+			int selectedToken = ++generation;
+			showSyncWarning(selectedToken, "Saving your selection…");
+			io = io.handleAsync((unused, error) ->
+			{
+				if (active != this || generation != selectedToken)
+				{
+					return null;
+				}
+				try
+				{
+					Rebuild selected = channel.resolve(getPluginDirectory(), index);
+					showSyncWarning(selectedToken, channel.warning);
+					if (selected != null)
+					{
+						activate(selectedToken, key, selected);
+					}
+					else
+					{
+						fail(selectedToken, "Tracking paused. Reopen RuneLite.");
+					}
+				}
+				catch (IOException | RuntimeException ex)
+				{
+					showSyncWarning(selectedToken, "Could not finish saving. Restart RuneLite to check your copies.");
+					fail(selectedToken, "Tracking paused");
+				}
+				return null;
+			}, executor);
+		}
+
+		void activate(int token, String key, Rebuild loaded)
+		{
+			clientThread.invokeLater(() ->
+			{
+				if (active == this && token == generation && key.equals(configs.getRSProfileKey()))
+				{
+					state = loaded;
+					resetSession();
+					if (ready())
+					{
+						publish(false);
+					}
+				}
+			});
 		}
 
 		void showSyncWarning(int token, String message)

@@ -25,7 +25,13 @@ Use the same RuneLite account, RuneScape character and sync-capable plugin versi
 
 Log out of the game and close RuneLite normally before starting it on the other computer. Check your unlocks, GP and goals before playing. If the run is missing, **do not start a new one**. Check the account and sidebar warnings, then restart RuneLite while online. RuneLite controls upload timing.
 
-If one history includes all the events in the other, the plugin uses the longer one. If they disagree, sync pauses and each computer keeps its own progress. A computer with no local save waits for the conflict to be resolved. An unreadable synced history or one over the plugin's size budget (60 KiB encoded or 8 MiB uncompressed) also pauses sync. Keep playing on the original computer only until the issue is resolved.
+If one history extends the other, the plugin loads the longer one automatically. If the histories diverge, tracking pauses before any new events get recorded. While paused, the plugin cannot enforce gear restrictions or track purchases.
+
+1. Close RuneLite on the other computer. In the Rebuild Mode sidebar, select **Compare saves**.
+2. Check the unlock counts, available GP, savings and active grind. A newer timestamp can reflect idle grind time. If the copy you expect is missing, cancel and check sync before continuing.
+3. Choose **Use selected save**. Rebuild Mode backs up the other branches as `.conflict-…json` files on this computer and resumes the selected run. It never combines balances or drops. Close RuneLite normally so the decision can sync before you switch computers.
+
+Use the updated plugin on both computers. If a discarded branch has new activity, you’ll be asked again. A damaged save or one over the sync budget (60 KiB encoded or 8 MiB uncompressed) needs separate recovery.
 
 The plugin keeps the first existing save it reads as `.before-sync` alongside the character's `.json` and rolling `.bak` in the `rebuild-mode` plugin data folder. Keep these files if you need help recovering progress.
 

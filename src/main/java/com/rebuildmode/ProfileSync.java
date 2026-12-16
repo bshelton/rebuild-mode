@@ -8,10 +8,13 @@ import java.io.OutputStreamWriter;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -22,6 +25,7 @@ import net.runelite.client.util.Filepath;
 // slot so an offline client cannot replace another computer's newer history.
 final class ProfileSync
 {
+	private static final String DECISION = "saveChoice1";
 	private static final String PREFIX = "history1_";
 	private static final String GROUP = RebuildModeConfig.GROUP;
 	// Plugin budgets, not server guarantees. Never upload a truncated journal.
@@ -36,6 +40,8 @@ final class ProfileSync
 	private final String profile;
 	private final Map<String, String> known = new HashMap<>();
 	private String slot;
+	private String decision;
+	SaveConflict conflict;
 	String warning;
 
 	ProfileSync(ConfigManager configs, String profile)
@@ -60,7 +66,8 @@ final class ProfileSync
 		try
 		{
 			known.putAll(read());
-			selected = select(local, known);
+			decision = configs.getConfiguration(GROUP, profile, DECISION);
+			selected = select(local, known, decision);
 		}
 		catch (RuntimeException ex)
 		{
@@ -69,6 +76,10 @@ final class ProfileSync
 		}
 		if (selected != local)
 		{
+			if (!compatible(local.history, selected.history))
+			{
+				ProfileStore.archive(dir, profile, local.history);
+			}
 			ProfileStore.save(dir, profile, selected.history);
 		}
 		return selected;
@@ -76,33 +87,92 @@ final class ProfileSync
 
 	Rebuild select(Rebuild local, Map<String, String> values)
 	{
-		Rebuild best = local;
-		for (String value : values.values())
-		{
-			Rebuild other;
-			try
-			{
-				other = unpack(profile, value);
-			}
-			catch (IOException | RuntimeException ex)
-			{
-				warning = INVALID;
-				return local;
-			}
-			if (!compatible(best.history, other.history))
-			{
-				warning = CONFLICT;
-				return local;
-			}
-			if (other.history.size() > best.history.size())
-			{
-				best = other;
-			}
-		}
-		return best;
+		return select(local, values, null);
 	}
 
-	private static boolean compatible(List<Rebuild.Event> left, List<Rebuild.Event> right)
+	Rebuild select(Rebuild local, Map<String, String> values, String choice)
+	{
+		List<Rebuild> candidates = new ArrayList<>();
+		candidates.add(local);
+		Rebuild best = local;
+		boolean diverged = false;
+		try
+		{
+			for (String value : new LinkedHashSet<>(values.values()))
+			{
+				Rebuild other = unpack(profile, value);
+				candidates.add(other);
+				diverged |= !compatible(best.history, other.history);
+				if (other.history.size() > best.history.size())
+				{
+					best = other;
+				}
+			}
+			if (!diverged)
+			{
+				return best;
+			}
+			SaveConflict comparison = new SaveConflict(local, candidates);
+			Rebuild accepted = comparison.accepted(choice);
+			if (accepted != null)
+			{
+				return accepted;
+			}
+			conflict = comparison;
+			warning = CONFLICT;
+		}
+		catch (IOException | RuntimeException ex)
+		{
+			warning = INVALID;
+		}
+		return local;
+	}
+
+	private boolean unchanged()
+	{
+		return known.equals(read()) && Objects.equals(decision, configs.getConfiguration(GROUP, profile, DECISION));
+	}
+
+	Rebuild resolve(Filepath dir, int index) throws IOException
+	{
+		Rebuild winner = conflict.choices.get(index);
+		String value = pack(profile, winner.history);
+		String choice = conflict.decision(winner);
+		if (value == null || choice.length() > MAX_VALUE)
+		{
+			warning = "Selected history too large to sync. Both copies kept.";
+			return null;
+		}
+		if (!unchanged())
+		{
+			warning = CHANGED;
+			return null;
+		}
+		for (Rebuild other : conflict.choices)
+		{
+			if (other != winner)
+			{
+				ProfileStore.archive(dir, profile, other.history);
+			}
+		}
+		slot = PREFIX + installation(dir);
+		if (!conflict.sameLocal(ProfileStore.load(dir, profile)) || !unchanged())
+		{
+			warning = CHANGED;
+			return null;
+		}
+		ProfileStore.save(dir, profile, winner.history);
+		// Never rewrite a different installation's slot, even on explicit resolution.
+		configs.setConfiguration(GROUP, profile, slot, value);
+		known.put(slot, value);
+		configs.setConfiguration(GROUP, profile, DECISION, choice);
+		decision = choice;
+		conflict = null;
+		warning = null;
+		return winner;
+	}
+
+	static boolean compatible(List<Rebuild.Event> left, List<Rebuild.Event> right)
 	{
 		for (int i = 0; i < Math.min(left.size(), right.size()); i++)
 		{
@@ -115,6 +185,17 @@ final class ProfileSync
 			}
 		}
 		return true;
+	}
+
+	// After accepting a remote history, retire a stale slot of our own. Avoid
+	// creating a duplicate slot for a machine that has only read the save.
+	private boolean needsRefresh(Filepath dir, String value) throws IOException
+	{
+		if (slot == null && dir.joinSegment("sync-id").exists())
+		{
+			slot = PREFIX + installation(dir);
+		}
+		return slot != null && known.containsKey(slot) && !value.equals(known.get(slot));
 	}
 
 	void publish(Filepath dir, List<Rebuild.Event> history)
@@ -131,7 +212,7 @@ final class ProfileSync
 				warning = LARGE;
 				return;
 			}
-			if (known.containsValue(value))
+			if (known.containsValue(value) && !needsRefresh(dir, value))
 			{
 				return;
 			}
@@ -139,7 +220,7 @@ final class ProfileSync
 			{
 				slot = PREFIX + installation(dir);
 			}
-			if (!known.equals(read()))
+			if (!unchanged())
 			{
 				warning = CHANGED;
 				return;

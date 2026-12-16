@@ -7,7 +7,9 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.client.util.Filepath;
@@ -100,6 +102,15 @@ final class ProfileStore
 				file.copyTo(original);
 			}
 			return local;
+		}
+	}
+
+	static void archive(Filepath dir, String key, List<Rebuild.Event> events) throws IOException
+	{
+		Filepath file = dir.joinSegment(key + ".conflict-" + UUID.randomUUID() + ".json");
+		try (var writer = file.openBufferedWriter(StandardOpenOption.CREATE_NEW))
+		{
+			encode(writer, key, events);
 		}
 	}
 
