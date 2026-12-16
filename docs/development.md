@@ -10,6 +10,12 @@ Based on the [official template](https://github.com/runelite/example-plugin/tree
 | M3 implemented | Pickup valuation, supply costs, funded buys, quest scans, goal queue, session and lifetime stats, KC, optional probability and filters | In-game checks for transaction timing, KC formats, filter coverage and UI |
 | M4 in progress | CI, packaging tests, dashboard performance pass, release checklist and local recovery | Accessibility, export, live performance and release review |
 
+## Version 0.4.0
+
+- PvM rebuild credits matched pickups at estimated value and deducts observed supply costs. GE sales no longer credit the wallet. Funded gear purchases still unlock items.
+- Barrows and Moons of Peril goals count matching reward chests and finish on any selected piece. Check inventory timing with a full backpack and verify a multi-piece chest counts once.
+- Test sync conflict selection with backups on both devices. Update all clients before continuing a synced run. Older builds cannot replay the new chest and wallet events.
+
 ## Version 0.3.0
 
 This update adds diary reward imports, automatic pickup matching, an offline drop browser and a grind-only progress overlay. It also filters starting gear, fixes unsupported font separators and reduces snapshot allocations. The first Hub release was 0.2.2.
