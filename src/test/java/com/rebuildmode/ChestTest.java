@@ -94,15 +94,56 @@ public class ChestTest
 		inventory(1, Map.of(), false);
 		Chest.MOONS.start(state, 1);
 		chest(10, Chest.MOONS, BLOOD_MOON_HELM, FROSTMOON_SPEAR);
-		assertFalse(state.unlocked(BLOOD_MOON_HELM));
+		assertTrue(state.unlocked(BLOOD_MOON_HELM));
+		assertEquals(0, state.balance);
 		inventory(11, Map.of(BLOOD_MOON_HELM, 1L), false);
 		assertTrue(state.unlocked(BLOOD_MOON_HELM));
 		inventory(12, Map.of(FROSTMOON_SPEAR, 1L), true);
-		assertFalse(state.unlocked(FROSTMOON_SPEAR));
+		assertTrue(state.unlocked(FROSTMOON_SPEAR));
+		assertEquals(100, state.balance);
 		inventory(30, Map.of(BARROWS_VERAC_HEAD, 1L), false);
 		chest(30, Chest.BARROWS, BARROWS_VERAC_HEAD);
 		assertTrue(state.unlocked(BARROWS_VERAC_HEAD));
 		assertEquals(200, reload().balance);
+	}
+
+	@Test
+	public void dharokRewardUnlocksEvenWhenNoBackpackChangeWasSeen() throws Exception
+	{
+		int body = BARROWS_DHAROK_BODY;
+		Chest.BARROWS.start(state, 1L << Chest.BARROWS.rewards.indexOf(body));
+		chest(10, Chest.BARROWS, body, COINS);
+		assertTrue(state.unlocked(body));
+		assertEquals(0, state.grind);
+		assertEquals(0, state.balance);
+		Rebuild copy = reload();
+		assertTrue(copy.unlocked(body));
+		assertEquals(body, copy.grinds.snapshot(copy).get(0).getWinner());
+		assertFalse(copy.unlocked(BARROWS_DHAROK_LEGS));
+		assertFalse(copy.unlocked(COINS));
+		assertEquals(0, copy.balance);
+	}
+
+	@Test
+	public void rewardWithoutGrindRespectsRelockAndOnlyPaysOnDeposit() throws Exception
+	{
+		int body = BARROWS_DHAROK_BODY;
+		inventory(1, Map.of(), false);
+		chest(2, Chest.BARROWS, body);
+		assertTrue(state.unlocked(body));
+		state.apply(Rebuild.Event.action(REVOKE, body, 0, "", ""));
+		inventory(3, Map.of(body, 1L), false);
+		assertFalse(state.unlocked(body));
+		assertEquals(100, reload().balance);
+	}
+
+	@Test
+	public void pvmOptOutKeepsChestGearLocked()
+	{
+		int body = BARROWS_DHAROK_BODY;
+		loot.receive(state, 2, 1200, "Barrows", List.of(new LootSession.Stack(body, body, 1, 100, true)),
+			RewardSource.DIRECT, false);
+		assertFalse(state.unlocked(body));
 	}
 
 	@Test

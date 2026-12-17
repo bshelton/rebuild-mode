@@ -92,7 +92,10 @@ final class UnlockOverlay extends Overlay
 			case DIARY_REWARD: source = count == 1 ? grant.note : "Diary rewards"; break;
 			case QUEST_REWARD: source = count == 1 ? grant.note : "Quest rewards"; break;
 			case GE_BUY: source = String.format("Grand Exchange | %,d GP", grant.amount); break;
-			case MANUAL_UNLOCK: source = "inventory".equals(grant.reference) ? "Obtained" : "Manual unlock"; break;
+			case MANUAL_UNLOCK:
+				source = "chest".equals(grant.reference) ? "Drop | " + grant.note
+					: "inventory".equals(grant.reference) ? "Obtained" : "Manual unlock";
+				break;
 			default: return;
 		}
 		long now = clock.getAsLong();

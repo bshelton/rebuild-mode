@@ -174,6 +174,18 @@ final class LootSession
 				state.apply(new Rebuild.Event(time, Rebuild.Kind.COMPLETE_GOAL, chest.key, winner, 0, prefix, source));
 			}
 		}
+		// A personal set piece confirms the gear drop even when the backpack
+		// update was missed. Finish counting this chest before closing item goals.
+		if (chest != null && (autoPickups || state.dropOnly()))
+		{
+			for (Stack stack : sorted)
+			{
+				if (chest.rewards.contains(stack.id) && !state.unlocked(stack.id))
+				{
+					state.apply(Rebuild.Event.action(Rebuild.Kind.MANUAL_UNLOCK, stack.id, 0, "chest", chest.title));
+				}
+			}
+		}
 		incomplete |= missing != 0;
 		try
 		{

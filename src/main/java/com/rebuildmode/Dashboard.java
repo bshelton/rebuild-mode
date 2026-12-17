@@ -743,7 +743,7 @@ final class Dashboard
 				}
 				boolean transfer = Rebuild.transfer(e);
 				String action = transfer ? "SAVINGS" : e.kind == MANUAL_UNLOCK && "inventory".equals(e.reference)
-					? "OBTAINED" : e.kind.name();
+					? "OBTAINED" : e.kind == MANUAL_UNLOCK && "chest".equals(e.reference) ? "CHEST REWARD" : e.kind.name();
 				String line = "Run " + run + "    " + date(e) + "    " + action + "    "
 					+ (e.kind == CLEAR ? "" : money ? String.format("%+,d GP", e.kind == GE_BUY ? -e.amount : e.amount)
 						: e.kind == PICKUP_VALUE ? view.name(e.id) + " × " + e.raw + String.format("    %+,d GP", e.amount)
