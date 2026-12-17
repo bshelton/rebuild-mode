@@ -75,7 +75,7 @@ final class Dashboard
 	private final JComboBox<String> style = new JComboBox<>(new String[]{"All styles", "Melee", "Ranged", "Magic"});
 	private final JComboBox<String> slot = new JComboBox<>();
 	private final JComboBox<String> owned = new JComboBox<>(new String[]{"Any ownership", "Seen", "Absent", "Unknown"});
-	private final JComboBox<String> moneyFilter = new JComboBox<>(new String[]{"All entries", "Income", "Spending", "Manual", "Grand Exchange", "Savings", "Pickups", "Supplies"});
+	private final JComboBox<String> moneyFilter = new JComboBox<>(new String[]{"All entries", "Income", "Spending", "Manual", "Grand Exchange", "Savings", "Pickups", "Supplies", "Death fees"});
 	private final DropSourcesPanel drops = new DropSourcesPanel();
 	private final GoalsPanel goals = new GoalsPanel(() ->
 	{
@@ -477,7 +477,7 @@ final class Dashboard
 			case 2:
 				available.setForeground(view.shortfall > 0 ? RunSetup.GOLD : RunSetup.MINT);
 				available.setText(view.shortfall > 0 ? String.format("0 GP  ·  %,d short", view.shortfall) : view.gp + " GP");
-				available.setToolTipText(view.shortfall > 0 ? String.format("Next %,d GP covers supplies", view.shortfall) : null);
+				available.setToolTipText(view.shortfall > 0 ? String.format("Next %,d GP covers outstanding costs", view.shortfall) : null);
 				savings.setText(String.format("%,d GP", view.savedGp));
 				holds.setText(String.format("%,d GP", view.reserved));
 				withdraw.setEnabled(!view.savings.isEmpty());
@@ -742,7 +742,7 @@ final class Dashboard
 					continue;
 				}
 				boolean transfer = Rebuild.transfer(e);
-				String action = transfer ? "SAVINGS" : e.kind == MANUAL_UNLOCK && "inventory".equals(e.reference)
+				String action = Rebuild.reclaim(e) ? "DEATH FEE" : transfer ? "SAVINGS" : e.kind == MANUAL_UNLOCK && "inventory".equals(e.reference)
 					? "OBTAINED" : e.kind == MANUAL_UNLOCK && "chest".equals(e.reference) ? "CHEST REWARD" : e.kind.name();
 				String line = "Run " + run + "    " + date(e) + "    " + action + "    "
 					+ (e.kind == CLEAR ? "" : money ? String.format("%+,d GP", e.kind == GE_BUY ? -e.amount : e.amount)
@@ -864,7 +864,8 @@ final class Dashboard
 			case 3: return event.kind == ADJUST_GP;
 			case 4: return event.kind == GE_BUY || event.kind == GE_SELL;
 			case 6: return event.kind == PICKUP_VALUE || event.kind == CREDIT_COINS;
-			case 7: return event.kind == SUPPLY_COST;
+			case 7: return event.kind == SUPPLY_COST && !Rebuild.reclaim(event);
+			case 8: return Rebuild.reclaim(event);
 			default: return false;
 		}
 	}

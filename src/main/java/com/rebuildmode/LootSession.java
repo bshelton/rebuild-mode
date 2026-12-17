@@ -23,6 +23,7 @@ final class LootSession
 
 	final Map<Integer, GearFilter> equipment = new HashMap<>();
 	RaidRewards raid;
+	final ReclaimFees fees = new ReclaimFees();
 	final Possessions possessions = new Possessions();
 	final Gauntlet gauntlet = new Gauntlet();
 	private int lastGauntletTick = -1;

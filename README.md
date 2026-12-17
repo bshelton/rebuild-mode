@@ -4,7 +4,7 @@ Start a gear rebuild on your existing account without clearing your bank. Choose
 
 ## Choose your rules
 
-- **PvM rebuild** uses a virtual GP wallet. Matched pickups and claimed rewards add their estimated value, supplies reduce it, and funded GE buys unlock gear.
+- **PvM rebuild** uses a virtual GP wallet. Matched pickups and claimed rewards add their estimated value, supplies and reclaim fees reduce it, and funded GE buys unlock gear.
 - **Drop only** uses Bronzeman-style unlocks for gear and supplies. Obtain an item once, then buy more on the GE. Selling it keeps the unlock. This mode has no wallet.
 
 Both modes let you set goals, track your current grind on the overlay and manually correct unlocks.
@@ -34,9 +34,11 @@ Use the same plugin version on synced devices. Older builds cannot read runs con
 2. Choose a mode and enter your starting GP. Use `1m` for one million. Pick gear individually or review a gear scan of your bank, inventory, equipment, Collection Log or Achievement Diaries.
 3. Select **Start run**. Enable RuneLite’s **Loot Tracker**. The **Loot** tab compares estimated drops with matched pickups. Leave unwanted drops behind without reviewing them. Keep **Auto-confirm pickups** enabled for automatic wallet credits.
 
-In PvM rebuild, **Finances → Breakdown** shows estimated session profit from matched pickups minus food, drinks, ammunition and combat runes. The session display resets on logout. Your wallet keeps the credits and costs.
+In PvM rebuild, **Finances → Breakdown** shows estimated session profit from matched pickups minus food, drinks, ammunition, combat runes and death reclaim fees. The session display resets on logout. Your wallet keeps the credits and costs.
 
-For example, picking up 1m of loot and using 150k in supplies earns 850k eligible GP. A funded 500k upgrade leaves 350k. Selling loot has no effect.
+**Death fees** shows item recovery charges reported by the game. The full fee counts once, including any amount covered by Death’s Coffer. A bank-only payment needs a reclaim interface, a recent reclaim action or a gravestone retrieval confirmation. Dying, opening the interface and reclaiming free items cost nothing in the plugin. If the fee exceeds available GP, future earnings cover the difference.
+
+For example, picking up 1m of loot, using 150k in supplies and paying a 50k reclaim fee earns 800k eligible GP. A funded 500k upgrade leaves 300k. Selling loot has no effect.
 
 **Upgrading an existing run?** Existing balances carry over. Old pickups are never repriced. Use the updated version on every computer before recording new activity. Older versions cannot read the new wallet records.
 

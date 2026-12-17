@@ -113,6 +113,10 @@ public class RebuildModePlugin extends Plugin
 		if (session != null && session.loot != null && event.getGameState() != GameState.LOGGED_IN)
 		{
 			session.loot.raid = null;
+			if (event.getGameState() != GameState.LOADING)
+			{
+				session.loot.fees.reset();
+			}
 		}
 		if (event.getGameState() != GameState.LOADING)
 		{
@@ -124,8 +128,21 @@ public class RebuildModePlugin extends Plugin
 	public void onChatMessage(ChatMessage event)
 	{
 		Session session = active;
-		if ((event.getType() == ChatMessageType.GAMEMESSAGE || event.getType() == ChatMessageType.SPAM)
-			&& session != null && session.ready() && session.state.grinds.message(session.state, event.getMessage()))
+		if (session == null || !session.ready()
+			|| (event.getType() != ChatMessageType.GAMEMESSAGE && event.getType() != ChatMessageType.SPAM))
+		{
+			return;
+		}
+		if (event.getType() == ChatMessageType.GAMEMESSAGE && session.state.wallet())
+		{
+			long fee = session.loot.fees.message(event.getMessage(), client.getTickCount(), session.containers::reclaimVisible);
+			if (session.loot.possessions.profit.reclaim(session.state, fee))
+			{
+				session.publish(true);
+				return;
+			}
+		}
+		if (session.state.grinds.message(session.state, event.getMessage()))
 		{
 			session.publish(true);
 		}
@@ -170,9 +187,14 @@ public class RebuildModePlugin extends Plugin
 			return;
 		}
 		session.checkGauntlet();
-		if (!session.insideGauntlet && session.state.wallet() && session.containers.supplies.flush(session.loot.possessions, session.state))
+		if (session.state.wallet())
 		{
-			session.publish(true);
+			boolean fee = session.loot.possessions.profit.reclaim(session.state, session.loot.fees.poll(client.getTickCount()));
+			boolean supplies = !session.insideGauntlet && session.containers.supplies.flush(session.loot.possessions, session.state);
+			if (fee || supplies)
+			{
+				session.publish(true);
+			}
 		}
 		if (session.state.wallet() && session.baselineTicks > 0
 			&& --session.baselineTicks == 0)
@@ -347,6 +369,13 @@ public class RebuildModePlugin extends Plugin
 			&& session.ready() && session.state.run > 0 && client.getVarbitValue(VarbitID.GAUNTLET_REWARD_AVAILABLE) != 0)
 		{
 			session.loot.gauntlet.click(event.getId(), client.getTickCount());
+		}
+		if (session.loot != null && (action == MenuAction.CC_OP || action == MenuAction.CC_OP_LOW_PRIORITY)
+			&& (event.getParam1() == InterfaceID.DeathOffice.TAKEALL
+			|| event.getParam1() == InterfaceID.DeathOffice.ITEMS || event.getParam1() == InterfaceID.GravestoneGeneric.PAYBUTTON
+			|| event.getParam1() == InterfaceID.GravestoneRetrieval.BUTTON || event.getParam1() == InterfaceID.GravestoneRetrieval.BUTTON_BANK))
+		{
+			session.loot.fees.clicked(client.getTickCount());
 		}
 		if (session.loot != null && session.loot.raid != null)
 		{

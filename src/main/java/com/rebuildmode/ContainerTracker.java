@@ -62,6 +62,12 @@ final class ContainerTracker
 		}
 	}
 
+	boolean reclaimVisible()
+	{
+		return visible(InterfaceID.DeathOffice.UNIVERSE) || visible(InterfaceID.GravestoneGeneric.UNIVERSE)
+			|| visible(InterfaceID.GravestoneRetrieval.UNIVERSE);
+	}
+
 	private boolean transferOpen()
 	{
 		return bankOpen() || visible(InterfaceID.GeOffers.UNIVERSE) || visible(InterfaceID.GeCollect.UNIVERSE)

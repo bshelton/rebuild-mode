@@ -91,7 +91,7 @@ final class LootReview extends JPanel
 			return;
 		}
 		hint.setText("Session estimates   ·   Dropped " + view.loot + " GP   ·   Picked up " + view.picked + " GP"
-			+ (view.wallet ? "   ·   Pickups add GP. Supplies subtract GP." : ""));
+			+ (view.wallet ? "   ·   Pickups add GP. Supplies and death fees subtract GP." : ""));
 		List<Rebuild.Event> drops = new ArrayList<>();
 		view.lots.values().forEach(lot -> drops.add(lot.getDrop()));
 		Collections.reverse(drops);

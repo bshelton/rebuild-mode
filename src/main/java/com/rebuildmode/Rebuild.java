@@ -121,6 +121,17 @@ final class Rebuild
 		return Math.max(0, exchange.reserved() - balance);
 	}
 
+	// Reuse the signed cost event so earlier clients can replay the same wallet.
+	static boolean reclaim(Event e)
+	{
+		return e.kind == Kind.SUPPLY_COST && "reclaim".equals(e.reference);
+	}
+
+	void chargeReclaim(long cost)
+	{
+		apply(Event.action(Kind.SUPPLY_COST, 0, Math.negateExact(cost), "reclaim", "Death reclaim fee"));
+	}
+
 	void chargeSupplies(long cost)
 	{
 		if (wallet() && cost > 0)

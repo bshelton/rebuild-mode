@@ -6,7 +6,7 @@ import java.util.Set;
 import java.util.function.IntToLongFunction;
 import lombok.Value;
 
-// Session totals reset on login. Only new supply costs affect the persistent wallet here.
+// Session totals reset on login. Reclaim fees post separately from batched supplies.
 final class SessionProfit
 {
 	enum Cost { FOOD, DRINK, AMMO, RUNES }
@@ -19,12 +19,13 @@ final class SessionProfit
 		long drink;
 		long ammo;
 		long runes;
+		long reclaims;
 		boolean missingLoot;
 		boolean missingCost;
 
 		long costs()
 		{
-			return food + drink + ammo + runes;
+			return food + drink + ammo + runes + reclaims;
 		}
 
 		long net()
@@ -49,6 +50,7 @@ final class SessionProfit
 	private long picked;
 	private long spent;
 	private long posted;
+	private long reclaims;
 	private final long[] costs = new long[Cost.values().length];
 	private boolean missingLoot;
 	private boolean missingCost;
@@ -62,7 +64,7 @@ final class SessionProfit
 		if (snapshot == null)
 		{
 			snapshot = new Snapshot(picked, costs[Cost.FOOD.ordinal()], costs[Cost.DRINK.ordinal()],
-				costs[Cost.AMMO.ordinal()], costs[Cost.RUNES.ordinal()], missingLoot, missingCost);
+				costs[Cost.AMMO.ordinal()], costs[Cost.RUNES.ordinal()], reclaims, missingLoot, missingCost);
 		}
 		return snapshot;
 	}
@@ -92,6 +94,18 @@ final class SessionProfit
 			spent += price * quantity;
 		}
 		snapshot = null;
+	}
+
+	boolean reclaim(Rebuild state, long gp)
+	{
+		if (gp <= 0 || !state.wallet())
+		{
+			return false;
+		}
+		state.chargeReclaim(gp);
+		reclaims = Math.addExact(reclaims, gp);
+		snapshot = null;
+		return true;
 	}
 
 	boolean postCosts(Rebuild state, Snapshot before)

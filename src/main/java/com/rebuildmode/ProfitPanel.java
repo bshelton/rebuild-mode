@@ -26,7 +26,7 @@ final class ProfitPanel extends JPanel
 		JPanel metrics = new JPanel(new GridLayout(1, 3, 10, 0));
 		metrics.setOpaque(false);
 		metrics.add(metric("Picked up", loot));
-		metrics.add(metric("Supplies used", costs));
+		metrics.add(metric("Session costs", costs));
 		metrics.add(metric("Est. session profit", profit));
 		add(metrics, BorderLayout.CENTER);
 		add(Dashboard.button("Breakdown", this::details), BorderLayout.EAST);
@@ -88,12 +88,12 @@ final class ProfitPanel extends JPanel
 		line(totals, "Drinks and doses", -current.getDrink());
 		line(totals, "Ammunition", -current.getAmmo());
 		line(totals, "Combat runes", -current.getRunes());
+		line(totals, "Death reclaim fees", -current.getReclaims());
 		line(totals, "Estimated profit", current.net());
 		JOptionPane.showMessageDialog(this, new Object[]{totals,
 			current.isMissingLoot() || current.isMissingCost() ? "Some prices were unavailable and were excluded." : "",
-			"Based on matched NPC loot and observed supply use this session.",
-			"Requires Loot Tracker and Auto-confirm pickups. Charges are excluded.",
-			"Pickups fund your wallet. Supplies reduce it. GE sales are ignored."},
+			"Pickups require Loot Tracker and Auto-confirm pickups.",
+			"Death fees include payments from Death's Coffer."},
 			"Session profit estimate", JOptionPane.PLAIN_MESSAGE);
 	}
 }

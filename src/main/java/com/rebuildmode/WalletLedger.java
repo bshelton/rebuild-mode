@@ -64,10 +64,10 @@ final class WalletLedger extends JPanel
 					&& Dashboard.showTransaction(event, filter))
 				{
 					// Group rapid ammunition and rune costs without changing the journal.
-					if (kind == SUPPLY_COST && !entries.isEmpty())
+					if (kind == SUPPLY_COST && !Rebuild.reclaim(event) && !entries.isEmpty())
 					{
 						Rebuild.Event newer = entries.get(entries.size() - 1);
-						if (newer.kind == SUPPLY_COST && newer.time / 60000 == event.time / 60000
+						if (newer.kind == SUPPLY_COST && !Rebuild.reclaim(newer) && newer.time / 60000 == event.time / 60000
 							&& newer.amount >= Long.MIN_VALUE - event.amount)
 						{
 							entries.set(entries.size() - 1, new Rebuild.Event(newer.time, kind, 0, 0,
