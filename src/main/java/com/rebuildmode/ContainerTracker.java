@@ -90,7 +90,7 @@ final class ContainerTracker
 		for (Item item : container.getItems())
 		{
 			int raw = item.getId();
-			if (raw <= 0 || item.getQuantity() <= 0)
+			if (raw <= 0 || item.getQuantity() <= 0 || Gauntlet.temporary(raw))
 			{
 				continue;
 			}

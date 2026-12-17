@@ -86,6 +86,23 @@ final class Possessions
 	private int gainTick;
 	private final List<Rebuild.Event> chestDrops = new ArrayList<>();
 
+	Map<Integer, Integer> deposits(int tick)
+	{
+		Map<Integer, Integer> gains = new HashMap<>();
+		if (beforeGain != null && gainTick == tick)
+		{
+			rawInventory.forEach((raw, count) ->
+			{
+				long gain = count - beforeGain.getOrDefault(raw, 0L);
+				if (gain > 0)
+				{
+					gains.put(raw, Math.toIntExact(gain));
+				}
+			});
+		}
+		return gains;
+	}
+
 	void chestReward(Rebuild state, Rebuild.Event drop, int tick, long price)
 	{
 		if (!collectReward(state, drop, tick, price))

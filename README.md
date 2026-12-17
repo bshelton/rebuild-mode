@@ -16,6 +16,7 @@ Open **Drop sources** from an item or goal to compare monsters and drop rates. Y
 Enable RuneLite’s **Loot Tracker** and Rebuild Mode’s **Auto-confirm pickups**. The plugin matches game events locally.
 
 - **NPC loot** counts when you take it and the quantity increases in your backpack or heavy bone sack. Emptying the sack does not pay again.
+- **The Gauntlet and Corrupted Gauntlet** pause gear restrictions and supply tracking inside the instance. Restoring your inventory on exit earns no credit. With auto-confirm enabled, the reward chest credits only matching backpack gains, once per claim.
 - **Thieving and clues** count on matching inventory gains for supported chests, pickpockets and all six clue tiers. Examples include stone, Rogues’, Dorgesh-Kaan and H.A.M. chests. Open coin pouches in the same session to count their payout. If you open old and new pouches together, only the share earned this session counts.
 - **Chambers of Xeric, Theatre of Blood and Tombs of Amascut** count when you take rewards or send them straight to your bank. The plugin matches the collection action to quantities removed from the raid chest within eight ticks. Opening a preview, discarding a reward or withdrawing it later from your bank earns no credit. If RuneLite misses the preview or the chest update, the plugin cannot verify that claim.
 

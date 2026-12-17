@@ -21,6 +21,10 @@ enum RewardSource
 		{
 			return null;
 		}
+		if ((type == LootRecordType.NPC || type == LootRecordType.EVENT) && Gauntlet.reward(name))
+		{
+			return DIRECT;
+		}
 		if (type == LootRecordType.NPC)
 		{
 			return NPC;

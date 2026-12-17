@@ -135,6 +135,10 @@ public class RebuildModePlugin extends Plugin
 	public void onVarbitChanged(VarbitChanged event)
 	{
 		Session session = active;
+		if (session != null && session.containers != null && event.getVarbitId() == VarbitID.PLAYER_IN_GAUNTLET)
+		{
+			session.inGauntlet();
+		}
 		if (session != null && session.containers != null && session.state.wallet()
 			&& SupplyTracker.pouchChanged(event.getVarbitId()))
 		{
@@ -165,7 +169,8 @@ public class RebuildModePlugin extends Plugin
 			session.load();
 			return;
 		}
-		if (session.state.wallet() && session.containers.supplies.flush(session.loot.possessions, session.state))
+		session.checkGauntlet();
+		if (!session.insideGauntlet && session.state.wallet() && session.containers.supplies.flush(session.loot.possessions, session.state))
 		{
 			session.publish(true);
 		}
@@ -221,7 +226,7 @@ public class RebuildModePlugin extends Plugin
 	public void onItemContainerChanged(ItemContainerChanged event)
 	{
 		Session session = active;
-		if (session != null && session.ready() && session.state.run > 0)
+		if (session != null && session.ready() && session.state.run > 0 && !session.inGauntlet())
 		{
 			int before = session.state.history.size();
 			RaidRewards raid = session.loot.raid;
@@ -294,7 +299,7 @@ public class RebuildModePlugin extends Plugin
 	public void onMenuOpened(MenuOpened event)
 	{
 		Session session = active;
-		if (session == null || !session.ready() || session.state.run == 0)
+		if (session == null || !session.ready() || session.state.run == 0 || session.inGauntlet())
 		{
 			return;
 		}
@@ -333,11 +338,16 @@ public class RebuildModePlugin extends Plugin
 	public void onMenuOptionClicked(MenuOptionClicked event)
 	{
 		Session session = active;
-		if (event.isConsumed() || session == null)
+		if (event.isConsumed() || session == null || session.inGauntlet())
 		{
 			return;
 		}
 		MenuAction action = event.getMenuAction();
+		if ((action == MenuAction.GAME_OBJECT_FIRST_OPTION || action == MenuAction.GAME_OBJECT_SECOND_OPTION)
+			&& session.ready() && session.state.run > 0 && client.getVarbitValue(VarbitID.GAUNTLET_REWARD_AVAILABLE) != 0)
+		{
+			session.loot.gauntlet.click(event.getId(), client.getTickCount());
+		}
 		if (session.loot != null && session.loot.raid != null)
 		{
 			session.loot.raid.click(event.getParam1(), event.getMenuOption(),
@@ -443,7 +453,7 @@ public class RebuildModePlugin extends Plugin
 	public void onLootReceived(LootReceived event)
 	{
 		Session session = active;
-		if (session == null || !session.ready() || session.state.run == 0)
+		if (session == null || !session.ready() || session.state.run == 0 || session.inGauntlet())
 		{
 			return;
 		}
@@ -492,6 +502,7 @@ public class RebuildModePlugin extends Plugin
 		final Map<Integer, Integer> confirmations = new HashMap<>();
 		final GearOverlay gearOverlay = new GearOverlay(config);
 		ContainerTracker containers;
+		private boolean insideGauntlet;
 		boolean dirty;
 		final ProgressOverlay overlay = new ProgressOverlay(RebuildModePlugin.this, config);
 		final SnapshotReader snapshots = new SnapshotReader(client, items);
@@ -570,7 +581,7 @@ public class RebuildModePlugin extends Plugin
 			{
 				if (state.run > 0)
 				{
-					containers.baseline(loot.possessions, state);
+					baseline();
 				}
 				publish(false);
 			}
@@ -872,10 +883,72 @@ public class RebuildModePlugin extends Plugin
 			state.grinds.newSession();
 			baselineTicks = 3;
 			loot = new LootSession();
+			insideGauntlet = false;
 			containers = new ContainerTracker(client, items, gearOverlay);
 			if (state.run > 0 && ready())
 			{
+				baseline();
+			}
+		}
+
+		boolean inGauntlet()
+		{
+			if (!insideGauntlet && client.getVarbitValue(VarbitID.PLAYER_IN_GAUNTLET) != 0)
+			{
+				insideGauntlet = true;
+				gearOverlay.setGear(Map.of());
+			}
+			return insideGauntlet;
+		}
+
+		private void baseline()
+		{
+			if (!inGauntlet())
+			{
 				containers.baseline(loot.possessions, state);
+			}
+		}
+
+		void checkGauntlet()
+		{
+			if (inGauntlet())
+			{
+				// Wait until the end of the exit tick for both real containers to return.
+				if (client.getVarbitValue(VarbitID.PLAYER_IN_GAUNTLET) == 0)
+				{
+					insideGauntlet = false;
+					containers = new ContainerTracker(client, items, gearOverlay);
+					if (state.run > 0)
+					{
+						baseline();
+						dirty = true;
+					}
+				}
+				return;
+			}
+			if (!loot.gauntlet.watching())
+			{
+				return;
+			}
+			int tick = client.getTickCount();
+			String source = loot.gauntlet.claim(tick, client.getVarbitValue(VarbitID.GAUNTLET_REWARD_AVAILABLE) != 0);
+			if (source == null)
+			{
+				return;
+			}
+			List<LootSession.Stack> stacks = new ArrayList<>();
+			loot.possessions.deposits(tick).forEach((raw, quantity) ->
+			{
+				int id = items.canonicalize(raw);
+				stacks.add(new LootSession.Stack(raw, id, quantity, items.getItemPrice(id), Gear.matches(items, id)));
+			});
+			if (!stacks.isEmpty())
+			{
+				flushTicks();
+				if (loot.receive(state, tick, System.currentTimeMillis(), source, stacks, RewardSource.DIRECT, config.autoPickups()))
+				{
+					publish(true);
+				}
 			}
 		}
 
@@ -884,7 +957,7 @@ public class RebuildModePlugin extends Plugin
 			dirty = false;
 			if (state.run > 0)
 			{
-				Set<Integer> warnings = loot.possessions.warnings(containers.locked(state), client.getTickCount());
+				Set<Integer> warnings = insideGauntlet ? Set.of() : loot.possessions.warnings(containers.locked(state), client.getTickCount());
 				if (config.warnLocked() && !warnings.isEmpty())
 				{
 					String worn = warnings.stream().map(i -> items.getItemComposition(i).getMembersName())

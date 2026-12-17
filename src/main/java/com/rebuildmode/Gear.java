@@ -18,6 +18,10 @@ final class Gear
 	// GE offers and personal drop candidates, including items outside that catalog.
 	static boolean matches(ItemManager items, int id)
 	{
+		if (Gauntlet.temporary(id))
+		{
+			return false;
+		}
 		if (STARTING_CATALOG.contains(id) || id == ItemID.ZEAH_BLESSING_EASY || id == ItemID.ZEAH_BLESSING_MEDIUM
 			|| id == ItemID.ZEAH_BLESSING_HARD || id == ItemID.ZEAH_BLESSING_ELITE)
 		{

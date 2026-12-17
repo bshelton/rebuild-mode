@@ -5,6 +5,7 @@ import java.io.StringWriter;
 import java.util.List;
 import java.util.Map;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.ObjectID;
 import net.runelite.http.api.loottracker.LootRecordType;
 import org.junit.Before;
 import org.junit.Test;
@@ -49,6 +50,64 @@ public class RewardTrackingTest
 		assertNull(RewardSource.from(LootRecordType.EVENT, "Loot Chest"));
 		assertNull(RewardSource.from(LootRecordType.EVENT, TOA.name));
 		assertNull(RewardSource.from(LootRecordType.PLAYER, "Stone chest"));
+	}
+
+	@Test
+	public void gauntletEquipmentAndRestoredBackpackAreNotDrops()
+	{
+		for (int item : List.of(GAUNTLET_SCEPTRE, GAUNTLET_HELMET_T3_HM, GAUNTLET_RANGED_T3, GAUNTLET_TELEPORT_CRYSTAL_HM))
+		{
+			assertFalse(Gear.matches(null, item));
+			assertFalse(loot.receive(state, 2, 2000, "Monster", List.of(new LootSession.Stack(item, item, 1, 100, true))));
+			assertFalse(state.catalog.contains(item));
+		}
+		assertFalse(Gauntlet.temporary(GAUNTLET_CRYSTALLINE_CAPE));
+		assertFalse(Gauntlet.temporary(PRIF_WEAPON_SEED_ENHANCED));
+		state.start("Drop only", List.of(), 0);
+		held.resetInventory();
+		inventory(4, Map.of(RUNE_FULL_HELM, 1L));
+		assertTrue(held.deposits(4).isEmpty());
+		assertFalse(state.unlocked(RUNE_FULL_HELM));
+	}
+
+	@Test
+	public void gauntletClaimRequiresServerConfirmationAndNewInventory()
+	{
+		Gauntlet chest = loot.gauntlet;
+		chest.click(ObjectID.GAUNTLET_CHEST_CLOSED, 1);
+		assertNull(chest.claim(2, true));
+		assertEquals("The Gauntlet", chest.claim(3, false));
+		assertTrue(held.deposits(3).isEmpty());
+		assertNull(chest.claim(5, false));
+		chest.click(ObjectID.GAUNTLET_CHEST_HM, 6);
+		assertNull(chest.claim(20, false));
+		inventory(21, Map.of(COINS, 500L));
+		chest.click(ObjectID.GAUNTLET_CHEST_CLOSED_HM, 22);
+		inventory(23, Map.of(COINS, 600L));
+		assertEquals(Map.of(COINS, 100), held.deposits(23));
+		String source = chest.claim(23, false);
+		assertEquals("The Corrupted Gauntlet", source);
+		assertTrue(loot.receive(state, 23, 23000, source, List.of(coins), RewardSource.DIRECT, true));
+		assertFalse(chest.watching());
+		assertTrue(held.deposits(23).isEmpty());
+		assertFalse(loot.receive(state, 24, 24000, "Corrupted Hunllef", List.of(coins), RewardSource.DIRECT, true));
+		assertEquals(100, state.availableGp());
+		assertEquals(100, held.profit.snapshot().net());
+	}
+
+	@Test
+	public void hunllefRewardsMatchInventoryWithoutTake()
+	{
+		assertEquals(RewardSource.DIRECT, RewardSource.from(LootRecordType.EVENT, "The Gauntlet"));
+		assertEquals(RewardSource.DIRECT, RewardSource.from(LootRecordType.EVENT, "Corrupted Gauntlet"));
+		assertEquals(RewardSource.DIRECT, RewardSource.from(LootRecordType.NPC, "Corrupted Hunllef"));
+		assertNull(RewardSource.from(LootRecordType.PLAYER, "Crystalline Hunllef"));
+		String name = "Crystalline Hunllef";
+		loot.receive(state, 3, 3000, name, List.of(helm, coins), RewardSource.from(LootRecordType.NPC, name), true);
+		assertEquals(0, state.availableGp());
+		inventory(4, Map.of(COINS, 75L));
+		assertEquals(75, state.availableGp());
+		assertFalse(state.unlocked(RUNE_FULL_HELM));
 	}
 
 	@Test

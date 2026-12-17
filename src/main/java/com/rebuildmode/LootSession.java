@@ -24,6 +24,8 @@ final class LootSession
 	final Map<Integer, GearFilter> equipment = new HashMap<>();
 	RaidRewards raid;
 	final Possessions possessions = new Possessions();
+	final Gauntlet gauntlet = new Gauntlet();
+	private int lastGauntletTick = -1;
 	private final Set<String> recent = new HashSet<>();
 	private int tick = -1;
 	private int lastChestTick;
@@ -44,6 +46,11 @@ final class LootSession
 	boolean receive(Rebuild state, int tick, long time, String source, List<Stack> stacks, RewardSource type, boolean autoPickups)
 	{
 		Chest chest = type == RewardSource.DIRECT ? Chest.source(source) : null;
+		boolean gauntletReward = type == RewardSource.DIRECT && Gauntlet.reward(source);
+		if (gauntletReward && lastGauntletTick >= 0 && tick >= lastGauntletTick && tick - lastGauntletTick <= 8)
+		{
+			return false;
+		}
 		boolean reward = type != RewardSource.NPC;
 		if (chest != null && lastChest == chest && tick >= lastChestTick && tick - lastChestTick <= 8)
 		{
@@ -54,7 +61,7 @@ final class LootSession
 			return false;
 		}
 		List<Stack> sorted = new ArrayList<>(stacks);
-		sorted.removeIf(s -> s.quantity <= 0 || s.raw <= 0 || s.id <= 0);
+		sorted.removeIf(s -> s.quantity <= 0 || s.raw <= 0 || s.id <= 0 || Gauntlet.temporary(s.raw));
 		if (sorted.isEmpty())
 		{
 			return false;
@@ -93,6 +100,11 @@ final class LootSession
 			{
 				return false;
 			}
+		}
+		if (gauntletReward)
+		{
+			lastGauntletTick = tick;
+			gauntlet.recorded();
 		}
 		if (chest != null)
 		{
