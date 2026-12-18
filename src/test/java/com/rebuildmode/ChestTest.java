@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import javax.swing.SwingUtilities;
+import net.runelite.api.gameval.InterfaceID.PmoonReward;
 import org.junit.Before;
 import org.junit.Test;
 import static com.rebuildmode.Rebuild.Kind.*;
@@ -144,6 +145,78 @@ public class ChestTest
 		loot.receive(state, 2, 1200, "Barrows", List.of(new LootSession.Stack(body, body, 1, 100, true)),
 			RewardSource.DIRECT, false);
 		assertFalse(state.unlocked(body));
+	}
+
+	@Test
+	public void lunarBankAllAfterReadingRewardsCreditsOriginalRollOnce() throws Exception
+	{
+		Chest.MOONS.start(state, 2);
+		inventory(1, Map.of(), false);
+		loot.receive(state, 2, 1200, Chest.MOONS.event, List.of(
+			new LootSession.Stack(BLOOD_MOON_CHESTPLATE, BLOOD_MOON_CHESTPLATE, 1, 2921488, true),
+			new LootSession.Stack(COINS, COINS, 100, 1, false)), RewardSource.DIRECT, true);
+		assertEquals(0, state.balance);
+		assertEquals(0, state.grind);
+		Possessions held = loot.possessions;
+		held.lunar.click(PmoonReward.BANK_ALL, "Bank all", -1, 35);
+		held.lunar.changed(state, held.profit, 36, id -> 0);
+		held.lunar.changed(state, held.profit, 37, id -> 0);
+		inventory(38, Map.of(BLOOD_MOON_CHESTPLATE, 1L, COINS, 100L), true);
+		assertEquals(2921588, state.balance);
+		assertEquals(state.balance, held.profit.snapshot().net());
+		assertEquals(2, state.lots.size());
+		assertEquals(1, state.grinds.snapshot(state).get(0).getTotal().getKills());
+		assertEquals(state.balance, reload().balance);
+	}
+
+	@Test
+	public void lunarInventoryAndChestChangesCanArriveInEitherOrder()
+	{
+		inventory(1, Map.of(), false);
+		chest(2, Chest.MOONS, BLOOD_MOON_HELM, FROSTMOON_SPEAR);
+		Possessions held = loot.possessions;
+		held.lunar.click(PmoonReward.REWARD_INV, "Take", BLOOD_MOON_HELM, 10);
+		inventory(11, Map.of(BLOOD_MOON_HELM, 1L), false);
+		assertEquals(100, state.balance);
+		held.lunar.changed(state, held.profit, 11, id -> id == FROSTMOON_SPEAR ? 1 : 0);
+		held.lunar.click(PmoonReward.INV_ALL, "Take all", -1, 14);
+		held.lunar.changed(state, held.profit, 15, id -> 0);
+		inventory(15, Map.of(BLOOD_MOON_HELM, 1L, FROSTMOON_SPEAR, 1L), false);
+		assertEquals(200, state.balance);
+		assertEquals(200, held.profit.snapshot().net());
+	}
+
+	@Test
+	public void recoveryUsesOnlyWholeOutstandingRollsAndSurvivesReload() throws Exception
+	{
+		Chest.MOONS.start(state, 1);
+		inventory(1, Map.of(), false);
+		chest(2, Chest.MOONS, COINS, FROSTMOON_SPEAR);
+		inventory(3, Map.of(COINS, 1L), false);
+		chest(20, Chest.MOONS, BLOOD_MOON_HELM, FROSTMOON_SPEAR);
+		Rebuild copy = reload();
+		Map<Rebuild.Event, List<Rebuild.Event>> missed = LunarRewards.missed(copy.historySnapshot(), copy.pendingSnapshot());
+		assertEquals(1, missed.size());
+		missed.forEach((roll, drops) -> LunarRewards.recover(copy, roll, drops));
+		missed.forEach((roll, drops) -> LunarRewards.recover(copy, roll, drops));
+		assertEquals(201, copy.balance);
+		assertTrue(LunarRewards.missed(copy.historySnapshot(), copy.pendingSnapshot()).isEmpty());
+		assertEquals(1, copy.pending.size());
+	}
+
+	@Test
+	public void lunarDiscardStaleClickAndFailedBankDoNotPay()
+	{
+		chest(2, Chest.MOONS, BLOOD_MOON_HELM);
+		Possessions held = loot.possessions;
+		held.lunar.click(PmoonReward.BANK_ALL, "Bank all", -1, 4);
+		held.lunar.changed(state, held.profit, 5, id -> 1);
+		held.lunar.click(PmoonReward.DISCARD_ALL, "Discard all", -1, 6);
+		held.lunar.changed(state, held.profit, 7, id -> 0);
+		chest(20, Chest.MOONS, FROSTMOON_SPEAR);
+		held.lunar.click(PmoonReward.BANK_ALL, "Bank all", -1, 21);
+		held.lunar.changed(state, held.profit, 30, id -> 0);
+		assertEquals(0, state.balance);
 	}
 
 	@Test

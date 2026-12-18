@@ -48,6 +48,7 @@ final class Possessions
 
 	private final Map<String, Candidate> observed = new LinkedHashMap<>();
 	final CoinPouches pouches = new CoinPouches();
+	final LunarRewards lunar = new LunarRewards();
 	private int payout;
 	final SessionProfit profit = new SessionProfit();
 	private int equipmentTick = -1;
@@ -146,6 +147,7 @@ final class Possessions
 
 	void resetInventory()
 	{
+		lunar.reset();
 		pouches.reset();
 		payout = 0;
 		rawInventory = null;
@@ -270,6 +272,10 @@ final class Possessions
 				chestDrops.removeIf(drop ->
 				{
 					Candidate match = observed.get(drop.reference);
+					if (match != null && lunar.matches(drop, tick))
+					{
+						return collectReward(state, drop, tick, match.price);
+					}
 					return match == null || tick - match.tick > 1 || collectReward(state, drop, match.tick, match.price);
 				});
 				inventory = next;

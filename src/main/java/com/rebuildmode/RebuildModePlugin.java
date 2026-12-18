@@ -33,6 +33,7 @@ import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
@@ -113,6 +114,7 @@ public class RebuildModePlugin extends Plugin
 		if (session != null && session.loot != null && event.getGameState() != GameState.LOGGED_IN)
 		{
 			session.loot.raid = null;
+			session.loot.possessions.lunar.reset();
 			if (event.getGameState() != GameState.LOADING)
 			{
 				session.loot.fees.reset();
@@ -251,6 +253,19 @@ public class RebuildModePlugin extends Plugin
 		if (session != null && session.ready() && session.state.run > 0 && !session.inGauntlet())
 		{
 			int before = session.state.history.size();
+			if (event.getContainerId() == InventoryID.PMOON_REWARDINV)
+			{
+				Possessions held = session.loot.possessions;
+				if (config.autoPickups() || session.state.dropOnly())
+				{
+					held.lunar.changed(session.state, held.profit, client.getTickCount(), event.getItemContainer()::count);
+				}
+				if (session.state.history.size() != before)
+				{
+					session.publish(true);
+				}
+				return;
+			}
 			RaidRewards raid = session.loot.raid;
 			if (raid != null && raid.watching(event.getContainerId()))
 			{
@@ -376,6 +391,11 @@ public class RebuildModePlugin extends Plugin
 			|| event.getParam1() == InterfaceID.GravestoneRetrieval.BUTTON || event.getParam1() == InterfaceID.GravestoneRetrieval.BUTTON_BANK))
 		{
 			session.loot.fees.clicked(client.getTickCount());
+		}
+		if (session.loot != null)
+		{
+			session.loot.possessions.lunar.click(event.getParam1(), event.getMenuOption(),
+				event.getMenuEntry().getItemId(), client.getTickCount());
 		}
 		if (session.loot != null && session.loot.raid != null)
 		{

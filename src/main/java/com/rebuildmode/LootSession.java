@@ -109,6 +109,10 @@ final class LootSession
 		}
 		if (chest != null)
 		{
+			if (chest == Chest.MOONS)
+			{
+				possessions.lunar.reset();
+			}
 			lastChest = chest;
 			lastChestTick = tick;
 		}
@@ -147,6 +151,10 @@ final class LootSession
 				}
 				else
 				{
+					if (chest == Chest.MOONS)
+					{
+						possessions.lunar.remember(drop, price);
+					}
 					possessions.chestReward(state, drop, tick, price);
 				}
 			}

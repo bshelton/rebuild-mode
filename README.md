@@ -24,7 +24,11 @@ Enable RuneLite’s **Loot Tracker** and Rebuild Mode’s **Auto-confirm pickups
 
 In **Goals**, choose **Barrows** or **Moons of Peril**. The picker selects the pieces still locked in your run. Choose any combination, including repeats, then select **Start grind**. Starting a grind pauses your previous one.
 
-With RuneLite’s **Loot Tracker** enabled, each matching reward screen counts once. The first chest containing a selected piece completes the grind. The completed card shows one matching piece, and **Loot** lists the entire chest. The overlay shows chests and chests per hour. With Auto-confirm pickups enabled or in Drop only, a personal Barrows or Moons set piece unlocks even if the backpack update is missed. A reward roll alone grants no GP. With **Auto-confirm pickups** enabled, direct inventory gains matched within one game tick of the chest credit your PvM wallet.
+With RuneLite’s **Loot Tracker** enabled, each matching reward screen counts once. The first chest containing a selected piece completes the grind. The completed card shows one matching piece, and **Loot** lists the entire chest. The overlay shows chests and chests per hour. With Auto-confirm pickups enabled or in Drop only, a personal Barrows or Moons set piece unlocks even if the backpack update is missed. A reward roll alone grants no GP.
+
+With **Auto-confirm pickups** enabled, the wallet credits direct inventory gains matched within one tick of the reward screen. At Moons you can also read the rewards before collecting. The plugin matches Take or Bank actions to items removed from the Lunar Chest within eight ticks of the action.
+
+For earlier missed Moons rewards, open **Finances → Recover Moons**. Select only chests you kept in full and haven't already credited manually. This adds the original grind values as wallet adjustments. Only fully uncredited chests with a complete recorded value in the current run are eligible.
 
 Use the same plugin version on synced devices. Older builds cannot read runs containing chest goals.
 
