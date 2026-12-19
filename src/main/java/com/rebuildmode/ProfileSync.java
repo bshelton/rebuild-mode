@@ -55,7 +55,8 @@ final class ProfileSync
 		Map<String, String> values = new HashMap<>();
 		for (String key : configs.getRSProfileConfigurationKeys(GROUP, profile, PREFIX))
 		{
-			values.put(key, configs.getConfiguration(GROUP, profile, key));
+			String header = configs.getConfiguration(GROUP, profile, key);
+			values.put(key, SyncParts.read(header, i -> configs.getConfiguration(GROUP, profile, partKey(key, i))));
 		}
 		return values;
 	}
@@ -163,8 +164,7 @@ final class ProfileSync
 		}
 		ProfileStore.save(dir, profile, winner.history);
 		// Never rewrite a different installation's slot, even on explicit resolution.
-		configs.setConfiguration(GROUP, profile, slot, value);
-		known.put(slot, value);
+		writeSlot(value);
 		configs.setConfiguration(GROUP, profile, DECISION, choice);
 		decision = choice;
 		conflict = null;
@@ -225,12 +225,38 @@ final class ProfileSync
 				warning = CHANGED;
 				return;
 			}
-			configs.setConfiguration(GROUP, profile, slot, value);
-			known.put(slot, value);
+			writeSlot(value);
 		}
 		catch (IOException | RuntimeException ex)
 		{
 			warning = "Sync unavailable. Saving locally.";
+		}
+	}
+
+	private static String partKey(String key, int index)
+	{
+		return "historyPart1_" + key.substring(PREFIX.length()) + "_" + index;
+	}
+
+	private void writeSlot(String value)
+	{
+		String previous = known.getOrDefault(slot, "");
+		int oldCount = SyncParts.count(previous);
+		int count = SyncParts.count(value);
+		// Write the descriptor last. A growing journal normally only changes its tail.
+		for (int i = 0; i < count; i++)
+		{
+			String part = SyncParts.part(value, i);
+			if (i >= oldCount || !part.equals(SyncParts.part(previous, i)))
+			{
+				configs.setConfiguration(GROUP, profile, partKey(slot, i), part);
+			}
+		}
+		configs.setConfiguration(GROUP, profile, slot, SyncParts.descriptor(value));
+		known.put(slot, value);
+		for (int i = count; i < oldCount; i++)
+		{
+			configs.unsetConfiguration(GROUP, profile, partKey(slot, i));
 		}
 	}
 
@@ -261,13 +287,13 @@ final class ProfileSync
 		{
 			ProfileStore.encode(writer, profile, events);
 		}
-		return json.size() > MAX_JSON || bytes.size() > MAX_VALUE * 3 / 4
+		return json.size() > MAX_JSON || bytes.size() > SyncParts.LIMIT * 3 / 4
 			? null : Base64.getEncoder().encodeToString(bytes.toByteArray());
 	}
 
 	static Rebuild unpack(String profile, String value) throws IOException
 	{
-		Rebuild.require(value.length() <= MAX_VALUE);
+		Rebuild.require(value.length() <= SyncParts.LIMIT);
 		try (var gzip = new GZIPInputStream(new ByteArrayInputStream(Base64.getDecoder().decode(value))))
 		{
 			byte[] json = gzip.readNBytes(MAX_JSON + 1);

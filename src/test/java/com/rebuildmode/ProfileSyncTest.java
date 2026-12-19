@@ -137,11 +137,73 @@ public class ProfileSyncTest
 	public void oversizedHistoryIsNeverTruncated() throws IOException
 	{
 		Rebuild local = start();
-		byte[] bytes = new byte[ProfileSync.MAX_VALUE];
+		byte[] bytes = new byte[SyncParts.LIMIT];
 		new Random(1).nextBytes(bytes);
 		local.apply(Rebuild.Event.action(Rebuild.Kind.ADJUST_GP, 0, 1, "",
 			Base64.getEncoder().encodeToString(bytes)));
 		assertNull(pack(local));
 		assertEquals(124, local.balance);
+	}
+
+	@Test
+	public void largeRunExtendsLegacySaveOnSecondComputer() throws IOException
+	{
+		Rebuild pc = start();
+		String legacy = pack(pc);
+		assertEquals(legacy, SyncParts.read(legacy, index -> { throw new AssertionError(); }));
+		Rebuild mac = ProfileSync.unpack(KEY, legacy);
+		byte[] random = new byte[ProfileSync.MAX_VALUE];
+		new Random(3).nextBytes(random);
+		adjustWithNote(pc, Base64.getEncoder().encodeToString(random));
+		int item = net.runelite.api.gameval.ItemID.BLOOD_MOON_CHESTPLATE;
+		ItemAction.UNLOCK.apply(pc, item, "Blood moon chestplate", "");
+		String large = pack(pc);
+		assertTrue(SyncParts.count(large) > 1);
+		String restored = SyncParts.read(SyncParts.descriptor(large), index -> SyncParts.part(large, index));
+		Rebuild next = sync.select(mac, Map.of("mac", legacy, "pc", restored));
+		assertNull(sync.warning);
+		assertEquals(large, pack(next));
+		assertTrue(next.unlocked(item));
+		assertEquals(124, next.availableGp());
+		adjust(mac, 2);
+		assertSame(mac, sync.select(mac, Map.of("pc", restored)));
+		assertEquals(ProfileSync.CONFLICT, sync.warning);
+	}
+
+	@Test
+	public void rejectMissingTruncatedOrMixedParts()
+	{
+		String data = "a".repeat(ProfileSync.MAX_VALUE) + "tail";
+		String header = SyncParts.descriptor(data);
+		for (String last : new String[]{null, "", "tai", "fail", "tail!"})
+		{
+			try
+			{
+				SyncParts.read(header, i -> i == 0 ? SyncParts.part(data, 0) : last);
+				fail("Accepted incomplete or inconsistent history");
+			}
+			catch (IllegalArgumentException expected)
+			{
+				// Nothing is replayed until the complete snapshot matches.
+			}
+		}
+	}
+
+	@Test
+	public void exactBoundariesDoNotCreateEmptyParts()
+	{
+		for (int length : new int[]{ProfileSync.MAX_VALUE, ProfileSync.MAX_VALUE + 1,
+			2 * ProfileSync.MAX_VALUE, SyncParts.LIMIT})
+		{
+			String data = "a".repeat(length);
+			String header = SyncParts.descriptor(data);
+			assertTrue(header.length() <= ProfileSync.MAX_VALUE);
+			assertEquals(data, SyncParts.read(header, i ->
+			{
+				String part = SyncParts.part(data, i);
+				assertTrue(part.length() > 0 && part.length() <= ProfileSync.MAX_VALUE);
+				return part;
+			}));
+		}
 	}
 }

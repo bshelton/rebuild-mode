@@ -60,7 +60,7 @@ If one history extends the other, the plugin loads the longer one automatically.
 2. Check the unlock counts, available GP, savings and active grind. A newer timestamp can reflect idle grind time. If the copy you expect is missing, cancel and check sync before continuing.
 3. Choose **Use selected save**. Rebuild Mode backs up the other branches as `.conflict-…json` files on this computer and resumes the selected run. It never combines balances or drops. Close RuneLite normally so the decision can sync before you switch computers.
 
-Use the updated plugin on both computers. If a discarded branch has new activity, you’ll be asked again. A damaged save or one over the sync budget (60 KiB encoded or 8 MiB uncompressed) needs separate recovery.
+Update both computers before switching. Small saves keep their original format. Larger histories use up to 16 parts of 60 KiB each. Older versions cannot read multipart saves. A missing or inconsistent part pauses sync and leaves the local file in place. Restart after RuneLite finishes syncing to retry. If a discarded branch has new activity, you’ll be asked again. The plugin saves locally above 960 KiB encoded or 8 MiB uncompressed.
 
 The plugin keeps the first existing save it reads as `.before-sync` alongside the character's `.json` and rolling `.bak` in the `rebuild-mode` plugin data folder. Keep these files if you need help recovering progress.
 
